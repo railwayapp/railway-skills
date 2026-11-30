@@ -253,7 +253,7 @@ metric railway.memory.usage{service=api} | sum by deployment
 
 **One request.** The `request_id` from a response or an HTTP log line finds it directly: `http{service=api request_id=<request-id>}`.
 
-**Following logs.** Run `logs{service=api}` without `endDate`, then call again with the result's `newerCursor`, `direction: newer` and the same `startDate` to read only what arrived since.
+**Following logs.** Run `logs{service=api}` without `endDate`, then call again with the result's `newerCursor`, `direction: newer` and the same `startDate` to read only what arrived since. This is polling, not the explorer's live updates: those are a separate subscription capped at five event streams per user (GraphQL error `RAILQL_TAIL_LIMIT`), and cursor calls don't count against it. If a user says the explorer stopped following with a limit message, they need to close another explorer tab; see [Follow new events](https://docs.railway.com/observability/railql/explorer-and-dashboards#follow-new-events).
 
 **Totals and rankings.** Use `stepSeconds: 0` for one value per series over the whole range, e.g. `metric railway.network.tx | sum by service` for egress per service this range, or `logs{level=error} rollup count by service` for the noisiest service.
 
