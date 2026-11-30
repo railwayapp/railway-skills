@@ -1,6 +1,6 @@
 # Tracing
 
-Trace a request from Railway's edge through a service and into the services it calls. Tracing is switched on per service **and per environment**: with the `set-service-tracing` MCP tool, `railway trace enable`, or the **Tracing setup** drawer on the project's **Traces** tab. Read the result with `list-traces` and `get-trace`, or on the same tab.
+Trace a request from Railway's edge through a service and into the services it calls. Tracing is switched on per service **and per environment**: with the `set-service-tracing` MCP tool, `railway trace enable`, or the **Tracing** section of the project's **Settings → Observability** page. Read the result with `list-traces` and `get-trace`, or on the project's **Traces** tab.
 
 ## What Railway records without code changes
 
@@ -14,7 +14,7 @@ Spans from inside the service only appear once the service exports them through 
 
 Tracing is two switches on each service instance, so they are set per service and per environment. `tracingEnabled` makes the edge trace requests to the service and gives its next deploy the OpenTelemetry variables below; `autoInstrumentationEnabled` is the automatic instrumentation switch, which [isn't available](#what-railway-records-without-code-changes), so leave it off. There is no project-wide default and no sample rate: every client-facing request to a traced service is traced. Enabling a service in `production` says nothing about `staging`, so check and set each environment the user cares about.
 
-**Dashboard:** open the **Traces** tab → **Tracing setup**. The drawer lists the services of the environment the dashboard is on (the subtitle names it); each row's **Traced** switch applies to that environment only. Switch environment to configure another. The service's **Settings → Tracing** section links to the same drawer.
+**Dashboard:** open the project's **Settings → Observability**. Its **Tracing** section lists the services of the environment the dashboard is on (the subtitle names it), databases excluded; each row's **Traced** switch applies to that environment only. Switch environment to configure another. The service's **Settings → Tracing** section links to the same page.
 
 **Agent path:** two MCP tools read and change these settings, and `railway trace` does the same from the CLI. Resolve IDs from the URL or `railway status --json` first, and read before writing. Both tools use the `production` environment when `environmentId` is omitted, so pass it whenever the user is looking at another environment. On a Railway cloud agent in a dashboard chat session the `railway` CLI is unauthenticated, so resolve IDs with `list-services` and stay on the MCP tools throughout.
 
@@ -279,7 +279,7 @@ Workflow for "why is this request slow / failing":
 
 2. **Fetch that trace** with `spans{trace_id=<trace-id>}` in `railql-query`, or `get-trace` / `railway trace get <trace-id>` without RailQL. Edge and proxy spans confirm tracing is on; a span with `component` `service` confirms the app is exporting. After enabling an SDK, that only happens once the redeploy that added the variables is live.
 3. **Check what the app covers** with `get-tracing-coverage` for the service, after sending a few requests that hit the database. Every database, cache and queue the service uses must appear under "Remote systems" and the driver instrumentations under "Instrumentation scopes". `SERVER` spans with no database client span mean a driver is still unpatched (see the I/O layer in [What to instrument](#what-to-instrument)); `spans{service=<service> kind=client @db.system=*} rollup count by @db.system` in RailQL, or `list-traces` with `@kind:client @db.system:*`, is the same check from the spans.
-4. **Or watch the dashboard.** The Traces tab is at `https://railway.com/project/<project-id>/traces?environmentId=<environment-id>`; its **Trace ID** field accepts a bare 32-hex ID or a whole `traceparent` header. In **Tracing setup**, each service row shows when the edge and the app last exported a span, and the **App** indicator turns green on the first span from the service itself.
+4. **Or watch the dashboard.** The Traces tab is at `https://railway.com/project/<project-id>/traces?environmentId=<environment-id>`; its **Trace ID** field accepts a bare 32-hex ID or a whole `traceparent` header. In **Settings → Observability**, the **Tracing** table's **Edge spans** and **App spans** columns show when the edge and the app last exported a span, and **App spans** turns green on the first span from the service itself.
 
 ## Troubleshoot
 
