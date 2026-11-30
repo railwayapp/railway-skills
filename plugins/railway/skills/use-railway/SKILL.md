@@ -1,17 +1,17 @@
 ---
 name: use-railway
 description: >
-  Operate Railway infrastructure: sign up for or sign in to a Railway account,
+  Operate Railway infrastructure: sign up or sign in,
   create projects, provision services, databases, and buckets, deploy code,
   configure infrastructure as code, environments and variables, manage domains,
-  trace requests with OpenTelemetry,
-  troubleshoot failures, check status and metrics, manage feature flags,
-  database recovery and HA, cloud agents, usage limits, and Railway agent tooling.
+  trace requests with OpenTelemetry, query logs and metrics with RailQL,
+  troubleshoot failures, check status, manage feature flags,
+  database recovery and HA, cloud agents, usage limits, and agent tooling.
   Use this skill whenever
   the user mentions Railway, feature flags, flag rollout, targeting rules,
   signing up, creating an account, registering, logging in, deployments,
   services, environments, buckets, object storage, tracing, traces, spans,
-  OpenTelemetry, OTLP, build failures, agent setup,
+  OpenTelemetry, OTLP, RailQL, build failures, agent setup,
   MCP, or infrastructure operations, even if they don't say "Railway" explicitly.
   Also invoke it when the user asks to be signed up, registered, or
   onboarded: do not refuse — drive them through the unauthed
@@ -40,7 +40,7 @@ Most CLI commands operate on the linked project/environment/service context. Use
 Railway has three agent-facing operation paths. Choose the path that matches the job:
 
 - **Railway CLI** (`railway`): workflows that depend on local machine state such as current working directory deploys, `railway up`, `railway run`, SSH, database analysis scripts, local linking, interactive setup, or exact command output.
-- **Remote MCP** (`https://mcp.railway.com`): default plugin MCP path for account/project/service discovery, deployment state, bounded logs, traces, feature flags, simple redeploys, simple project creation, or complex Railway workflows that can be handed to `railway-agent`. Remote MCP uses Railway OAuth and does not depend on local CLI state.
+- **Remote MCP** (`https://mcp.railway.com`): default plugin MCP path for account/project/service discovery, deployment state, observability reads (logs, metrics, HTTP, traces) with RailQL or the per-signal tools, feature flags, simple redeploys, simple project creation, or complex Railway workflows that can be handed to `railway-agent`. Remote MCP uses Railway OAuth and does not depend on local CLI state. When it lists `railql-query`, read logs, metrics, HTTP requests and traces through RailQL; see [railql.md](references/railql.md).
 - **GraphQL through `railway api`**: operations without a dedicated MCP tool or CLI command. Use schema search and inspection before constructing unfamiliar queries.
 
 If multiple paths are available, choose the one that preserves the needed context. The CLI fits workflows that need the current repo, local credentials, SSH, database scripts, or exact command output. Remote MCP fits OAuth-scoped platform operations that do not need local files or CLI state.
@@ -104,7 +104,7 @@ Before any mutation, verify the tool path and context:
 
 ```bash
 command -v railway                # CLI installed
-RAILWAY_CALLER="skill:use-railway@1.7.1" RAILWAY_AGENT_SESSION="railway-skill-$(date +%s)-$$" railway whoami --json
+RAILWAY_CALLER="skill:use-railway@1.8.0" RAILWAY_AGENT_SESSION="railway-skill-$(date +%s)-$$" railway whoami --json
 railway --version                 # check CLI version
 ```
 
@@ -128,7 +128,7 @@ Check once per session and don't re-run it after acting; the restart prompt to t
 
 When Railway MCP is available and the job is a platform-state read, use the matching MCP read instead of shelling out. If using the CLI path, run the CLI checks above.
 
-For Railway CLI calls made while this skill is active, prefix the command with `RAILWAY_CALLER=skill:use-railway@1.7.1` and a stable `RAILWAY_AGENT_SESSION` reused for the current user request. Generate the session id once per user request, then reuse that exact value for later Railway CLI calls in the same workflow. Do not run a separate `export` preflight solely for telemetry; inline env prefixes keep the shell output concise and avoid leaking setup steps into every response.
+For Railway CLI calls made while this skill is active, prefix the command with `RAILWAY_CALLER=skill:use-railway@1.8.0` and a stable `RAILWAY_AGENT_SESSION` reused for the current user request. Generate the session id once per user request, then reuse that exact value for later Railway CLI calls in the same workflow. Do not run a separate `export` preflight solely for telemetry; inline env prefixes keep the shell output concise and avoid leaking setup steps into every response.
 
 **Context resolution - URL IDs always win:**
 - If the user provides a Railway URL, extract IDs from it. Do NOT run `railway status --json`; it returns the locally linked project, which is usually unrelated.
@@ -285,6 +285,8 @@ railway bucket info --bucket <name> --json               # bucket storage and ob
 railway bucket credentials --bucket <name> --json        # S3-compatible credentials
 ```
 
+When the Railway MCP server lists `railql-query`, read logs and metrics with it instead of `railway logs` / `railway metrics` unless the user wants CLI output: `logs{service=<svc>}` for recent logs, `metric railway.cpu.time{service=<svc>} | sum | rate` for CPU. See [railql.md](references/railql.md).
+
 ## Routing
 
 For anything beyond quick operations, load the references needed for the user's intent. Most requests need one or two; compose more when the workflow crosses areas.
@@ -301,7 +303,8 @@ For anything beyond quick operations, load the references needed for the user's 
 | Inspect costs or manage spending limits | [usage.md](references/usage.md) | Workspace/project/service usage, billing periods, workspace and Railway Agent limits |
 | Run a coding agent on Railway ("cloud agent", "railway ca", "railway code", "desktop SSH") | [cloud-agents.md](references/cloud-agents.md) | Provision, connect, wake, sleep, delete, or configure desktop access to cloud agent VMs |
 | Check health or debug failures | [operate.md](references/operate.md) | Status, logs, metrics, build/runtime triage, recovery |
-| Trace requests across services ("tracing", "traces", "trace ID", "spans", "OpenTelemetry", "OTel", "OTLP", "instrument my app", "instrument my function", "Bun function", "auto-instrumentation") | [tracing.md](references/tracing.md) | Enable tracing per service and environment with the `get-tracing` / `set-service-tracing` MCP tools or `railway trace enable`, the IaC `tracing` block (SDK and CLI version gates), SDK instrumentation (automatic eBPF instrumentation is unavailable), what to instrument, instrumenting a Function (Bun), the provided `OTEL_*` variables, sampling, reading traces with the `list-traces` / `get-trace` MCP tools or `railway trace list` / `get`, checking what a service's instrumentation covers with `get-tracing-coverage`, the Traces tab |
+| Query observability data ("RailQL", "query logs", "error rate", "p99", "latency", "slowest endpoints", "memory over time", "add a chart/panel to the dashboard", or any logs/metrics/HTTP/trace read when the MCP server lists `railql-query`) | [railql.md](references/railql.md) | RailQL through the `railql-schema` / `railql-validate` / `railql-query` MCP tools: sources, filters, rollups, stages, the queries that replace `get-logs`, `get-service-metrics`, `http-*`, `list-traces` and `get-trace`, investigation recipes, Observability dashboard blocks with `get-observability-dashboard` / `update-observability-dashboard`, errors and retention |
+| Trace requests across services ("tracing", "traces", "trace ID", "spans", "OpenTelemetry", "OTel", "OTLP", "instrument my app", "instrument my function", "Bun function", "auto-instrumentation") | [tracing.md](references/tracing.md) | Enable tracing per service and environment with the `get-tracing` / `set-service-tracing` MCP tools or `railway trace enable`, the IaC `tracing` block (SDK and CLI version gates), SDK instrumentation (automatic eBPF instrumentation is unavailable), what to instrument, instrumenting a Function (Bun), the provided `OTEL_*` variables, sampling, reading traces with RailQL (`traces{…}`, `spans{trace_id=…}`) or, without it, the `list-traces` / `get-trace` MCP tools or `railway trace list` / `get`, checking what a service's instrumentation covers with `get-tracing-coverage`, the Traces tab |
 | Use a sandbox or build remotely ("sandbox", "scratch environment", "ephemeral box", "build remotely", "remote build", "run this remotely", "checkpoint", "snapshot/save/restore sandbox state") | [sandbox.md](references/sandbox.md) | Create/fork sandboxes, run commands remotely, remote template builds, checkpoints (save/restore sandbox state), port forwarding, teardown. Requires Sandboxes enabled in Priority Boarding — if unavailable, prompt the user to enable it. |
 | Request from API, docs, or community | [request.md](references/request.md) | Railway GraphQL API queries/mutations, metrics queries, Central Station, official docs |
 
@@ -344,9 +347,9 @@ Multi-step workflows follow natural chains:
 
 - **Add object storage**: setup (create bucket), setup (get credentials), configure (set S3 variables on app service)
 - **First deploy**: setup (create project + service), configure (set variables and source), deploy, operate (verify healthy)
-- **Fix a failure**: operate (triage logs), configure (fix config/variables), deploy (redeploy), operate (verify recovery)
+- **Fix a failure**: operate (triage logs; with `railql-query`, railql for logs, HTTP errors and metrics), configure (fix config/variables), deploy (redeploy), operate (verify recovery)
 - **Add a domain**: configure (add domain + set port), operate (verify DNS and service health)
-- **Add tracing**: tracing (enable for the service in the right environment with `set-service-tracing` or `railway trace enable`, instrument with the SDK since automatic instrumentation is unavailable, add spans around inbound work, I/O and logical units; for a Function, edit its file with `get-function-source-code` / `update-function-source-code`), configure (set `OTEL_METRICS_EXPORTER`/`OTEL_LOGS_EXPORTER`, start command), deploy (redeploy so the `OTEL_*` variables land), tracing (verify with `x-railway-trace-id` and `get-trace` or `railway trace get`, then `get-tracing-coverage` for the database and client spans)
+- **Add tracing**: tracing (enable for the service in the right environment with `set-service-tracing` or `railway trace enable`, instrument with the SDK since automatic instrumentation is unavailable, add spans around inbound work, I/O and logical units; for a Function, edit its file with `get-function-source-code` / `update-function-source-code`), configure (set `OTEL_METRICS_EXPORTER`/`OTEL_LOGS_EXPORTER`, start command), deploy (redeploy so the `OTEL_*` variables land), tracing (verify with `x-railway-trace-id` and `spans{trace_id=…}` in `railql-query`, or `get-trace` / `railway trace get` without RailQL, then `get-tracing-coverage` for the database and client spans)
 - **Docs to action**: request (fetch docs answer), route to the relevant operational reference
 
 When composing, return one unified response covering all steps. Don't ask the user to invoke each step separately.
