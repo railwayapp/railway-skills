@@ -163,7 +163,9 @@ After creating a service via GraphQL, configure it with a JSON config patch incl
 
 ## Metrics queries
 
-Use `railway metrics` for routine metric checks. Use GraphQL only when you need custom measurements, grouping, sample rates, or averaging windows that the CLI doesn't expose.
+When the Railway MCP server lists `railql-query`, use RailQL for custom measurements, grouping and windows instead of this query: `metric railway.memory.usage | sum by service`, `metric railway.cpu.time{service=<service>} rollup sum over 5min | sum | rate`. See [railql.md](railql.md).
+
+Otherwise, use `railway metrics` for routine metric checks. Use GraphQL only when you need custom measurements, grouping, sample rates, or averaging windows that the CLI doesn't expose.
 
 ```bash
 railway api \
