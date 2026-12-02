@@ -54,7 +54,7 @@ Then match the image to the database type:
 | `redis*`, `ghcr.io/railway/redis*`, `railwayapp/redis*` | Redis |
 | `mongo*`, `ghcr.io/railway/mongo*` | MongoDB |
 
-The same image decides the **support scope**: `ghcr.io/railwayapp-templates/*` and the Docker Hub `mysql`, `redis`, `bitnami/redis`, `railwayapp/redis` and `mongo` images are official Railway databases; anything else is a custom image the user manages. See [Support scope](#support-scope) below before recommending anything.
+The same image decides the **support scope**: the `ghcr.io/railwayapp-templates` images `postgres-ssl`, `postgres-ha/postgres-patroni`, `mysql-ha/mysql`, `redis-ha/redis-sentinel` and `mongo-ha/mongo`, and the Docker Hub `mysql`, `redis`, `bitnami/redis`, `railwayapp/redis` and `mongo` images are official Railway databases; anything else is a custom image the user manages. See [Support scope](#support-scope) below before recommending anything.
 
 **If `environmentId` is empty in the URL** (e.g., `?environmentId=` or no query param at all), skip the `environment.config` query — it requires a valid ID. Instead, list the project's environments:
 
@@ -107,12 +107,12 @@ Every script resolves whether the service is an official Railway database and re
 }
 ```
 
-`managed: true` means Railway runs the template as shipped and supports it as shipped; changing its configuration by hand takes it out of support. An image the script could not read is treated as official. On such a database the script has already done this to its recommendations:
+`managed: true` means Railway runs the template as shipped and supports it as shipped; changing its configuration by hand takes it out of support. The image is read for the service the script reaches over SSH: the one the IDs name, the linked service, or with a project-only link the one `--service` names. An image the script could not read is treated as official. On such a database the script has already done this to its recommendations:
 
 - A finding whose remedy is a setting, an extension, a role or the service's own configuration carries `support_scope: "outside"`: it keeps the observation and the explanation, its priority drops to `info`, its commands are gone, and its action says the remedy is outside Railway support with the docs link and, when there is one, the in-scope alternative.
 - Any other finding keeps only the commands that stay in scope (`commands_outside_scope` counts what was left out; `support_scope: "partial"`).
 
-Present these findings as findings. Do not reconstruct the dropped command from the engine's documentation, do not propose `ALTER SYSTEM`, `SET GLOBAL`, `CONFIG SET`, `setParameter`, `CREATE EXTENSION`, a start-command flag, a template variable or a container file edit, and do not run the enable/extension scripts: they refuse on an official database. The levers that are always in scope: indexes, queries, `VACUUM`/`ANALYZE`, sessions, the application's pooling and transactions, the volume size, and Railway's own flows (PITR, HA, PgBouncer, extensions from the dashboard's Database tab).
+Present these findings as findings. Do not reconstruct the dropped command from the engine's documentation, do not propose `ALTER SYSTEM`, `SET GLOBAL`, `CONFIG SET`, `setParameter`, `CREATE EXTENSION`, a start-command flag, a template variable or a container file edit, and do not run the enable/extension scripts: they refuse on an official database. The levers that are always in scope: indexes, queries, `VACUUM`/`ANALYZE`, sessions, the application's pooling and transactions, the volume size, and Railway's own flows (PITR, HA, PgBouncer, and extensions through `install-database-extension` when the Railway MCP server lists it, the dashboard's Database tab otherwise).
 
 With `managed: false` (a custom image) the database is the user's to manage and the recommendations carry their commands; the user-only rules in SKILL.md apply to configuration commands.
 

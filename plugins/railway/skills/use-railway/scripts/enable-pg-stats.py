@@ -18,7 +18,8 @@ It cannot be run with piped input - the user must confirm directly.
 On an official Railway database (the Postgres template) it refuses: extensions
 and shared_preload_libraries are the template's configuration, and changing
 them by hand takes the database out of Railway support. Enable
-pg_stat_statements from the Database tab in the Railway dashboard instead.
+pg_stat_statements with the install-database-extension MCP tool or from the
+Database tab in the Railway dashboard instead.
 """
 
 import argparse
@@ -82,9 +83,9 @@ be automated. The user must confirm the action directly.
 
     # Step 0: refuse on an official Railway database (support scope)
     _init_context(args)
-    scope = resolve_support_scope(dal._ctx.environment_id, dal._ctx.service_id)
+    scope = resolve_support_scope(dal._ctx.environment_id, dal._ctx.service_id, service)
     if scope["managed"]:
-        print(refusal(service, scope, "Enable pg_stat_statements from the Database tab in the Railway dashboard instead."))
+        print(refusal(service, scope, "Enable pg_stat_statements with the install-database-extension MCP tool when the Railway MCP server lists it, or from the Database tab in the Railway dashboard instead."))
         return 2
 
     # Step 1: Check current shared_preload_libraries

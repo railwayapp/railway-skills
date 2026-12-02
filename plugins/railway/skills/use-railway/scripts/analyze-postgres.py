@@ -1405,7 +1405,7 @@ def analyze_postgres(service: str, timeout: int = 300, quiet: bool = False,
 
     # Generate recommendations, inside Railway support scope on an official database
     progress(5, 5, "Generating recommendations...", quiet)
-    result.support_scope = resolve_support_scope(environment_id, service_id)
+    result.support_scope = resolve_support_scope(environment_id, service_id, service)
     result.recommendations = apply_support_scope(generate_recommendations(result), result.support_scope)
 
     if not quiet:
@@ -1733,7 +1733,7 @@ def generate_recommendations(result: AnalysisResult) -> List[Dict[str, str]]:
         recommendations.append({
             "priority": "short-term",
             "issue": "pg_stat_statements extension not available - cannot analyze query performance",
-            "action": ("Enable pg_stat_statements from the Database tab in the Railway dashboard "
+            "action": ("Enable pg_stat_statements with the install-database-extension MCP tool when the Railway MCP server lists it, or from the Database tab in the Railway dashboard "
                        "(Railway's Postgres image preloads it, so this is a CREATE EXTENSION with no restart)"
                        if managed else "Enable pg_stat_statements extension"),
             "explanation": "pg_stat_statements tracks execution statistics for all SQL queries: call count, total time, "
@@ -1741,7 +1741,7 @@ def generate_recommendations(result: AnalysisResult) -> List[Dict[str, str]]:
                            "WHY: This analysis found memory/vacuum issues but cannot pinpoint which QUERIES cause problems. "
                            "SIDE EFFECT: Minor overhead (~1-5%) for tracking. Stores stats in shared memory. "
                            "IF NOT ENABLED: You're flying blind - you can see symptoms (high I/O, temp files) but not the queries causing them. "
-                           + ("To enable: the Database tab in the Railway dashboard; a CREATE EXTENSION over SSH would take the database out of Railway support."
+                           + ("To enable: the install-database-extension MCP tool or the Database tab in the Railway dashboard; a CREATE EXTENSION over SSH would take the database out of Railway support."
                               if managed else
                               "To enable, run: python3 scripts/enable-pg-stats.py --service <name> (may require brief restart)."),
         })

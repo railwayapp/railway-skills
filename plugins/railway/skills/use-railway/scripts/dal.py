@@ -538,14 +538,21 @@ SUPPORT_SCOPE_DOCS = "https://docs.railway.com/databases#database-support-scope"
 
 # The images Railway's database templates deploy. A service running one of
 # them is an official Railway database: Railway runs the template as shipped,
-# and support covers it only while its configuration is the template's. An
-# image this allowlist does not name (pgvector, TimescaleDB, a fork, a repo
-# build) is the user's to manage. The list mirrors the dashboard's engine
-# registry; add to it, never widen it by pattern.
-OFFICIAL_IMAGE_PREFIXES = (
-    "ghcr.io/railwayapp-templates/",
-    "ghcr.io/railway/",
-)
+# and support covers it only while its configuration is the template's. Any
+# other image (pgvector, TimescaleDB, a fork, a repo build) is the user's to
+# manage, including the other images Railway publishes under the same GitHub
+# org (timescale-postgis-ssl, postgres-duckdb-ssl, application templates).
+# Exact repository paths, the same ones Railway's API accepts as an official
+# database (describe-database, the dashboard's Database tab): add a path,
+# never match by prefix.
+OFFICIAL_GHCR_PATHS = frozenset({
+    "railwayapp-templates/postgres-ssl",
+    "railwayapp-templates/postgres-ha/postgres-patroni",
+    "railwayapp-templates/mysql-ha/mysql",
+    "railwayapp-templates/mysql-ha/mysql-wrapper",
+    "railwayapp-templates/redis-ha/redis-sentinel",
+    "railwayapp-templates/mongo-ha/mongo",
+})
 OFFICIAL_DOCKER_HUB_PATHS = frozenset({
     "mysql", "library/mysql",
     "redis", "library/redis", "railwayapp/redis", "bitnami/redis",
@@ -575,13 +582,70 @@ def is_official_database_image(image: Optional[str]) -> bool:
     if not image:
         return False
     registry, path = _image_repository(image)
-    if registry is None and image.strip().lower().startswith(OFFICIAL_IMAGE_PREFIXES):
-        return True
-    if registry is not None and f"{registry}/{path}".lower().startswith(OFFICIAL_IMAGE_PREFIXES):
-        return True
+    if registry == "ghcr.io":
+        return path.lower() in OFFICIAL_GHCR_PATHS
     if registry in (None, "docker.io", "index.docker.io"):
         return path.lower() in OFFICIAL_DOCKER_HUB_PATHS
     return False
+
+
+def _railway_api(query: str, variables: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Run a GraphQL query through railway-api.sh; None on any failure."""
+    script_dir = os.path.dirname(os.path.abspath(__file__))
+    api_script = os.path.join(script_dir, "railway-api.sh")
+    if not os.path.exists(api_script):
+        return None
+    try:
+        result = subprocess.run(
+            [api_script, query, json.dumps(variables)],
+            capture_output=True, text=True, timeout=20,
+        )
+        if result.returncode != 0:
+            return None
+        data = json.loads(result.stdout).get("data")
+        return data if isinstance(data, dict) else None
+    except (subprocess.TimeoutExpired, json.JSONDecodeError, AttributeError, OSError):
+        return None
+
+
+def pick_service_image_by_name(instances: List[Dict[str, Any]], service_name: str) -> Optional[str]:
+    """The image of the one service called `service_name`, or None.
+
+    None when no service or more than one carries the name: the caller then
+    treats the image as unreadable rather than guess between them.
+    """
+    wanted = service_name.strip()
+    matches = [i for i in instances if i.get("serviceName") == wanted]
+    if not matches:
+        matches = [i for i in instances
+                   if str(i.get("serviceName", "")).lower() == wanted.lower()]
+    if len(matches) != 1:
+        return None
+    image = (matches[0].get("source") or {}).get("image")
+    return image if isinstance(image, str) and image else None
+
+
+def fetch_service_image_by_name(environment_id: Optional[str], service_name: Optional[str]) -> Optional[str]:
+    """The image of the service the scripts reach with `--service <name>`.
+
+    Used when the directory is linked to a project without a service: the
+    SSH commands then target the service by name, so the scope has to be
+    read for that same service.
+    """
+    if not environment_id or not service_name:
+        return None
+    query = """query instances($id: String!) {
+        environment(id: $id) {
+            serviceInstances { edges { node { serviceName source { image } } } }
+        }
+    }"""
+    data = _railway_api(query, {"id": environment_id})
+    try:
+        edges = data["environment"]["serviceInstances"]["edges"]
+        instances = [edge["node"] for edge in edges]
+    except (TypeError, KeyError):
+        return None
+    return pick_service_image_by_name(instances, service_name)
 
 
 def fetch_service_image(environment_id: Optional[str], service_id: Optional[str]) -> Optional[str]:
@@ -613,14 +677,22 @@ def fetch_service_image(environment_id: Optional[str], service_id: Optional[str]
         return None
 
 
-def resolve_support_scope(environment_id: Optional[str], service_id: Optional[str]) -> Dict[str, Any]:
+def resolve_support_scope(environment_id: Optional[str], service_id: Optional[str],
+                          service_name: Optional[str] = None) -> Dict[str, Any]:
     """Whether the database is an official Railway database (support scope applies).
+
+    The service is the one the SSH commands reach: `service_id` when the
+    context has one (explicit IDs or a linked service), otherwise the service
+    named by `--service`.
 
     An image that cannot be read is treated as official: the safe failure is a
     recommendation withheld, never a configuration change proposed on a
     database Railway supports.
     """
-    image = fetch_service_image(environment_id, service_id)
+    if service_id:
+        image = fetch_service_image(environment_id, service_id)
+    else:
+        image = fetch_service_image_by_name(environment_id, service_name)
     if image is None:
         return {
             "managed": True,
@@ -652,6 +724,11 @@ _IN_SCOPE_SQL_PREFIXES = (
     "optimize table", "analyze table", "check table",
     "kill ",
 )
+# A SELECT that only applies a setting change: after a dropped ALTER SYSTEM
+# it is the rest of that change, so it goes with it.
+_OUT_OF_SCOPE_SQL_PREFIXES = (
+    "select pg_reload_conf",
+)
 _IN_SCOPE_REDIS_PREFIXES = (
     "scan", "info", "slowlog", "memory", "object", "ttl", "type", "dbsize",
     "client list", "client kill", "config get", "del ", "unlink", "expire",
@@ -671,6 +748,8 @@ def is_in_scope_command(command: str) -> bool:
     lowered = text.lower()
     if lowered.startswith("--") or lowered.startswith("#") or lowered.startswith("//"):
         return True
+    if lowered.startswith(_OUT_OF_SCOPE_SQL_PREFIXES):
+        return False
     if lowered.startswith(_IN_SCOPE_SQL_PREFIXES):
         return True
     if lowered.startswith(_IN_SCOPE_REDIS_PREFIXES):

@@ -20,9 +20,10 @@ They cannot be run with piped input - the user must confirm directly.
 
 On an official Railway database (the Postgres template) install and uninstall
 refuse: extensions are the template's configuration, and changing them by hand
-takes the database out of Railway support. Use the Extensions section of the
-Database tab in the Railway dashboard instead. list and info are reads and
-always work.
+takes the database out of Railway support. Use the Railway MCP server's
+extension tools (install-database-extension, uninstall-database-extension) or
+the Extensions section of the Database tab in the Railway dashboard instead.
+list and info are reads and always work.
 """
 
 import argparse
@@ -367,13 +368,14 @@ They cannot be automated or run with piped input.
     if args.command in ("install", "uninstall"):
         # Refuse on an official Railway database (support scope); reads are fine.
         _init_context(args)
-        scope = resolve_support_scope(dal._ctx.environment_id, dal._ctx.service_id)
+        scope = resolve_support_scope(dal._ctx.environment_id, dal._ctx.service_id, service)
         if scope["managed"]:
             image = scope.get("image") or "image not readable, treated as official"
             print(f"Not changed: '{service}' is an official Railway database ({image}).")
             print("Extensions are the template's configuration; changing them by hand takes the database out of")
             print(f"Railway support ({scope['docs']}).")
-            print("Use the Extensions section of the Database tab in the Railway dashboard instead.")
+            print("Use the Railway MCP server's extension tools (install-database-extension, uninstall-database-extension)")
+            print("or the Extensions section of the Database tab in the Railway dashboard instead.")
             return 2
 
     if args.command == "list":

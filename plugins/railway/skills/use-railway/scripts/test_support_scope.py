@@ -5,11 +5,14 @@ import sys
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import dal  # noqa: E402
 from dal import (  # noqa: E402
     SUPPORT_SCOPE_DOCS,
     apply_support_scope,
     is_in_scope_command,
     is_official_database_image,
+    pick_service_image_by_name,
+    resolve_support_scope,
 )
 
 MANAGED = {"managed": True, "image": "ghcr.io/railwayapp-templates/postgres-ssl:17", "docs": SUPPORT_SCOPE_DOCS}
@@ -22,7 +25,10 @@ class OfficialImage(unittest.TestCase):
             "ghcr.io/railwayapp-templates/postgres-ssl:17",
             "ghcr.io/railwayapp-templates/postgres-ha/postgres-patroni:17",
             "ghcr.io/railwayapp-templates/mysql-ha/mysql:8.4",
-            "ghcr.io/railway/postgres:16",
+            "ghcr.io/railwayapp-templates/mysql-ha/mysql-wrapper:8.4",
+            "ghcr.io/railwayapp-templates/redis-ha/redis-sentinel:8.2",
+            "ghcr.io/railwayapp-templates/mongo-ha/mongo:8",
+            "GHCR.IO/railwayapp-templates/postgres-ssl@sha256:abc",
             "mysql:9.4", "docker.io/library/mysql:8.4",
             "redis:8.2.1", "bitnami/redis:7.2.5", "railwayapp/redis:8.2.1",
             "mongo:8", "docker.io/library/mongo:7",
@@ -37,6 +43,67 @@ class OfficialImage(unittest.TestCase):
             "", None,
         ]:
             self.assertFalse(is_official_database_image(image), image)
+
+    def test_other_images_under_railways_org_are_not(self):
+        # Published by Railway, not a database template Railway supports as
+        # shipped: describe-database refuses them, so the scripts do too.
+        for image in [
+            "ghcr.io/railwayapp-templates/timescale-postgis-ssl:17",
+            "ghcr.io/railwayapp-templates/postgres-duckdb-ssl:17",
+            "ghcr.io/railwayapp-templates/postgres:16",
+            "ghcr.io/railwayapp-templates/pgbouncer:latest",
+            "ghcr.io/railwayapp-templates/postgres-ha/haproxy:3",
+            "ghcr.io/railwayapp-templates/postgres-ssl-fork:17",
+            "ghcr.io/railwayapp-templates/chatwoot:latest",
+            "ghcr.io/railway/postgres:16",
+        ]:
+            self.assertFalse(is_official_database_image(image), image)
+
+
+class ScopeFollowsTheServiceReached(unittest.TestCase):
+    INSTANCES = [
+        {"serviceName": "Postgres", "source": {"image": "ghcr.io/railwayapp-templates/postgres-ssl:17"}},
+        {"serviceName": "vectors", "source": {"image": "pgvector/pgvector:pg17"}},
+        {"serviceName": "api", "source": {"image": None}},
+        {"serviceName": "cache", "source": {"image": "redis:8"}},
+        {"serviceName": "Cache", "source": {"image": "valkey/valkey:8"}},
+    ]
+
+    def setUp(self):
+        self._by_id, self._by_name = dal.fetch_service_image, dal.fetch_service_image_by_name
+        self.calls = []
+        dal.fetch_service_image = lambda env, sid: self.calls.append(("id", sid)) or "pgvector/pgvector:pg17"
+        dal.fetch_service_image_by_name = lambda env, name: (
+            self.calls.append(("name", name)) or (name and pick_service_image_by_name(self.INSTANCES, name)) or None)
+
+    def tearDown(self):
+        dal.fetch_service_image, dal.fetch_service_image_by_name = self._by_id, self._by_name
+
+    def test_name_picks_one_service_exactly_then_ignoring_case(self):
+        pick = lambda name: pick_service_image_by_name(self.INSTANCES, name)
+        self.assertEqual(pick("vectors"), "pgvector/pgvector:pg17")
+        self.assertEqual(pick("postgres"), "ghcr.io/railwayapp-templates/postgres-ssl:17")
+        self.assertEqual(pick("cache"), "redis:8")
+        self.assertEqual(pick("Cache"), "valkey/valkey:8")
+        self.assertIsNone(pick("CACHE"))    # two services, neither exact
+        self.assertIsNone(pick("api"))      # a repo build has no image
+        self.assertIsNone(pick("missing"))
+
+    def test_project_only_link_reads_the_service_named(self):
+        self.assertFalse(resolve_support_scope("env", None, "vectors")["managed"])
+        self.assertTrue(resolve_support_scope("env", None, "Postgres")["managed"])
+        self.assertEqual(self.calls, [("name", "vectors"), ("name", "Postgres")])
+
+    def test_a_service_id_wins_because_ssh_goes_there(self):
+        scope = resolve_support_scope("env", "svc-id", "Postgres")
+        self.assertEqual(self.calls, [("id", "svc-id")])
+        self.assertFalse(scope["managed"])
+
+    def test_unreadable_is_official(self):
+        for name in ("missing", "CACHE", None):
+            scope = resolve_support_scope("env", None, name)
+            self.assertTrue(scope["managed"], name)
+            self.assertIsNone(scope["image"])
 
 
 class CommandAllowlist(unittest.TestCase):
@@ -53,7 +120,8 @@ class CommandAllowlist(unittest.TestCase):
 
     def test_configuration_is_out(self):
         for cmd in [
-            "ALTER SYSTEM SET shared_buffers = '1GB';", "SELECT pg_reload_conf();  -- after ALTER SYSTEM" if False else "ALTER ROLE app SUPERUSER;",
+            "ALTER SYSTEM SET shared_buffers = '1GB';", "ALTER ROLE app SUPERUSER;",
+            "SELECT pg_reload_conf();  -- Takes effect immediately",
             "CREATE EXTENSION pg_stat_statements;", "CREATE ROLE reporter;", "SET GLOBAL max_connections = 500;",
             "SET PERSIST innodb_buffer_pool_size = 1073741824;", "CONFIG SET activedefrag yes",
             "db.adminCommand({ setParameter: 1, maxIncomingConnections: 2000 })",
@@ -98,10 +166,11 @@ class ApplyScope(unittest.TestCase):
         recs = [{"priority": "immediate", "issue": "idle txn", "action": "Terminate it",
                  "commands": ["SELECT pg_terminate_backend(7);  -- Kill this connection",
                               "-- Prevent it next time:",
-                              "ALTER SYSTEM SET idle_in_transaction_session_timeout = '5min';"]}]
+                              "ALTER SYSTEM SET idle_in_transaction_session_timeout = '5min';",
+                              "SELECT pg_reload_conf();  -- Takes effect immediately"]}]
         [rec] = apply_support_scope(recs, MANAGED)
         self.assertEqual(rec["commands"], ["SELECT pg_terminate_backend(7);  -- Kill this connection"])
-        self.assertEqual(rec["commands_outside_scope"], 1)
+        self.assertEqual(rec["commands_outside_scope"], 2)
         self.assertEqual(rec["support_scope"], "partial")
         self.assertEqual(rec["priority"], "immediate")
 

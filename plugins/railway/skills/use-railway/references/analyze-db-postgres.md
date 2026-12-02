@@ -299,7 +299,7 @@ SELECT pg_reload_conf();
 1. `pg_stat_statements_installed` is `false` in the JSON output
 2. `top_queries` is empty or missing
 
-On an **official Railway Postgres** (`support_scope.managed: true`): tell the user to enable it from the Database tab in the Railway dashboard. Railway's image preloads the library, so that is a `CREATE EXTENSION` with no restart, done through Railway's own flow. Do not run `CREATE EXTENSION` over SSH and do not point at the script; it refuses on an official database.
+On an **official Railway Postgres** (`support_scope.managed: true`): enable it with `install-database-extension` when the Railway MCP server lists it; otherwise tell the user to enable it from the Database tab in the Railway dashboard. Railway's image preloads the library, so that is a `CREATE EXTENSION` with no restart, done through Railway's own flow. Do not run `CREATE EXTENSION` over SSH and do not point at the script; it refuses on an official database.
 
 On a **custom-image** database, tell the user to run (do NOT execute with Bash):
 

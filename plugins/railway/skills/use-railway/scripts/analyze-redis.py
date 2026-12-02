@@ -982,7 +982,7 @@ def analyze_redis(service: str, timeout: int = 300, quiet: bool = False,
 
     # === RECOMMENDATIONS === (inside Railway support scope on an official database)
     progress(5, 5, "Generating recommendations...", quiet)
-    result.support_scope = resolve_support_scope(environment_id, service_id)
+    result.support_scope = resolve_support_scope(environment_id, service_id, service)
     result.recommendations = apply_support_scope(generate_recommendations(result), result.support_scope)
 
     if not quiet:
