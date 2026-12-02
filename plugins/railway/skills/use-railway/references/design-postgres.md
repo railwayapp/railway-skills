@@ -64,7 +64,7 @@ Treat the second query's rows as candidates: confirm with `\d table` that operat
 
 ## Transactions and locking
 
-- Keep transactions short and never wait on user input or network calls inside one. A session left `idle in transaction` holds locks and blocks vacuum cleanup; set `idle_in_transaction_session_timeout` for application roles.
+- Keep transactions short and never wait on user input or network calls inside one. A session left `idle in transaction` holds locks and blocks vacuum cleanup; fix it in the application (commit or roll back on every path, set the pool's idle timeout). On a database you manage yourself, `idle_in_transaction_session_timeout` on the application's role is the backstop; on an official Railway database server and role settings are the template's, and changing them by hand takes the database out of [Railway support](https://docs.railway.com/databases#database-support-scope).
 - Default isolation is `READ COMMITTED`. For read-modify-write, use `SELECT ... FOR UPDATE`, an atomic `UPDATE ... SET n = n + 1`, or `SERIALIZABLE` with retry on serialization failures (SQLSTATE `40001`).
 - Work queues: `SELECT ... FOR UPDATE SKIP LOCKED LIMIT n` lets workers claim rows without blocking each other.
 - Deadlocks (`40P01`) come from lock-order differences. Touch rows in a consistent order (for example sorted by primary key) and retry the transaction.

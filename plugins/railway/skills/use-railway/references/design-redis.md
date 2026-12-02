@@ -6,7 +6,7 @@ Redis keeps the dataset in memory and runs commands on a single main thread. Two
 
 ## Decide the role first
 
-State whether Redis is a **cache** (data can be rebuilt from another store) or a **store of record** (queues, sessions, rate-limit state, or data that exists nowhere else). The role decides eviction, persistence, and HA:
+State whether Redis is a **cache** (data can be rebuilt from another store) or a **store of record** (queues, sessions, rate-limit state, or data that exists nowhere else). The role decides eviction, persistence, and HA. On an official Railway Redis the eviction policy and `maxmemory` are the template's settings: read them with `CONFIG GET`, and design the keys and TTLs for the policy the database has, because changing a setting by hand takes it out of [Railway support](https://docs.railway.com/databases#database-support-scope). The policy column is what to set on a Redis you manage yourself:
 
 | Role | `maxmemory-policy` | TTLs | Losing data |
 |---|---|---|---|
@@ -74,7 +74,7 @@ For a cache, the simplest migration is often a new key prefix and letting the ol
 - **Connect**: `railway connect <service>` opens `redis-cli`; `--tunnel-only` holds a tunnel for GUI tools.
 - **Persistence**: the Railway Redis template runs the official `redis` image. If Redis is a store of record, confirm the persistence settings (`CONFIG GET appendonly` and `CONFIG GET save`) match the durability the data needs, and schedule volume backups. Docs: [Redis](https://docs.railway.com/databases/redis), [Backups](https://docs.railway.com/volumes/backups).
 - **High availability**: Railway's Redis HA runs Sentinel on every data node behind HAProxy, with AOF persistence always on. Clients connect to HAProxy and do not need a Sentinel-aware client, but they must reconnect after a failover, and writes not yet replicated when the primary fails can be lost. Use HA when Redis holds state the app cannot rebuild quickly. Docs: [Redis High Availability](https://docs.railway.com/databases/redis-ha).
-- **Memory**: set `maxmemory` below the service's memory limit so Redis evicts or rejects writes before the container runs out of memory.
+- **Memory**: bound what the application stores (TTLs on cache keys, capped lists and streams) and watch memory with `audit-database` or [analyze-db-redis.md](analyze-db-redis.md). `maxmemory` is a template setting on an official Railway Redis and is not changed by hand; on a Redis you manage yourself, set it below the service's memory limit so Redis evicts or rejects writes before the container runs out of memory.
 
 ## Validated against
 
