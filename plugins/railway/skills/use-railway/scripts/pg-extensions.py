@@ -17,6 +17,13 @@ Requires: railway CLI linked to the correct project/environment
 
 IMPORTANT: Install and uninstall require interactive terminal confirmation.
 They cannot be run with piped input - the user must confirm directly.
+
+On an official Railway database (the Postgres template) install and uninstall
+refuse: extensions are the template's configuration, and changing them by hand
+takes the database out of Railway support. Use the Railway MCP server's
+extension tools (install-database-extension, uninstall-database-extension) or
+the Extensions section of the Database tab in the Railway dashboard instead.
+list and info are reads and always work.
 """
 
 import argparse
@@ -25,7 +32,9 @@ import json
 from typing import Tuple, List, Optional, Dict, Any
 from dataclasses import dataclass
 
-from dal import run_psql_query, info, error, confirm_with_user
+import dal
+from dal import (run_psql_query, info, error, confirm_with_user,
+                 init_named_service_context, resolve_support_scope, support_scope_refusal)
 
 
 @dataclass
@@ -327,6 +336,9 @@ They cannot be automated or run with piped input.
 
     parser.add_argument("--service", required=True, help="Service name (requires linked project)")
     parser.add_argument("--json", action="store_true", help="Output as JSON")
+    parser.add_argument("--project-id", help="Project ID (bypasses railway link)")
+    parser.add_argument("--environment-id", help="Environment ID (bypasses railway link)")
+    parser.add_argument("--service-id", help="Service ID (bypasses railway link)")
 
     subparsers = parser.add_subparsers(dest="command", help="Command to run")
 
@@ -353,6 +365,20 @@ They cannot be automated or run with piped input.
         return 1
 
     service = args.service
+
+    # Every command reaches the same service: the IDs when given, else the one named.
+    environment_id = init_named_service_context(args)
+
+    if args.command in ("install", "uninstall"):
+        # Refuse on an official Railway database (support scope); reads are fine.
+        scope = resolve_support_scope(environment_id, dal._ctx.service_id, service)
+        if scope["managed"]:
+            print(support_scope_refusal(service, scope))
+            print("Extensions are the template's configuration; changing them by hand takes the database out of")
+            print(f"Railway support ({scope['docs']}).")
+            print("Use the Railway MCP server's extension tools (install-database-extension, uninstall-database-extension)")
+            print("or the Extensions section of the Database tab in the Railway dashboard instead.")
+            return 2
 
     if args.command == "list":
         list_extensions(service, json_output=args.json)

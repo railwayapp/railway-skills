@@ -530,6 +530,381 @@ def _build_metrics_history(raw_series: Dict[str, List[Dict[str, Any]]], hours: i
     return {"windows": windows}
 
 
+# ---------------------------------------------------------------------------
+# Railway support scope
+# ---------------------------------------------------------------------------
+
+SUPPORT_SCOPE_DOCS = "https://docs.railway.com/databases#database-support-scope"
+
+# The images Railway's database templates deploy. A service running one of
+# them is an official Railway database: Railway runs the template as shipped,
+# and support covers it only while its configuration is the template's. Any
+# other image (pgvector, TimescaleDB, a fork, a repo build) is the user's to
+# manage, including the other images Railway publishes under the same GitHub
+# org (timescale-postgis-ssl, postgres-duckdb-ssl, application templates).
+# Exact repository paths, the same ones Railway's API accepts as an official
+# database (describe-database, the dashboard's Database tab): add a path,
+# never match by prefix.
+OFFICIAL_GHCR_PATHS = frozenset({
+    "railwayapp-templates/postgres-ssl",
+    "railwayapp-templates/postgres-ha/postgres-patroni",
+    "railwayapp-templates/mysql-ha/mysql",
+    "railwayapp-templates/mysql-ha/mysql-wrapper",
+    "railwayapp-templates/redis-ha/redis-sentinel",
+    "railwayapp-templates/mongo-ha/mongo",
+})
+OFFICIAL_DOCKER_HUB_PATHS = frozenset({
+    "mysql", "library/mysql",
+    "redis", "library/redis", "railwayapp/redis", "bitnami/redis",
+    "mongo", "library/mongo",
+})
+
+
+def _image_repository(image: str) -> Tuple[Optional[str], str]:
+    """Split an image reference into (registry or None, repository path)."""
+    ref = image.strip()
+    if "@" in ref:
+        ref = ref.split("@", 1)[0]
+    # A tag is the part after the last ':' when it follows the last '/'.
+    last_slash = ref.rfind("/")
+    last_colon = ref.rfind(":")
+    if last_colon > last_slash:
+        ref = ref[:last_colon]
+    first, _, rest = ref.partition("/")
+    looks_like_registry = "." in first or ":" in first or first == "localhost"
+    if rest and looks_like_registry:
+        return first.lower(), rest
+    return None, ref
+
+
+def is_official_database_image(image: Optional[str]) -> bool:
+    """Whether `image` is one Railway's database templates deploy."""
+    if not image:
+        return False
+    registry, path = _image_repository(image)
+    if registry == "ghcr.io":
+        return path.lower() in OFFICIAL_GHCR_PATHS
+    if registry in (None, "docker.io", "index.docker.io"):
+        return path.lower() in OFFICIAL_DOCKER_HUB_PATHS
+    return False
+
+
+def _graphql_data(stdout: str) -> Optional[Dict[str, Any]]:
+    try:
+        data = json.loads(stdout).get("data")
+    except (json.JSONDecodeError, AttributeError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _graphql_failure(stdout: str, stderr: str) -> str:
+    """Why a GraphQL call failed, in one short line."""
+    try:
+        body = json.loads(stdout)
+        message = body.get("error") or (body.get("errors") or [{}])[0].get("message")
+    except (json.JSONDecodeError, AttributeError, IndexError, TypeError):
+        message = None
+    if not message:
+        lines = [line.strip() for line in (stderr or stdout).splitlines() if line.strip()]
+        message = lines[-1] if lines else "no response"
+    return str(message)[:160]
+
+
+def _railway_api(query: str, variables: Dict[str, Any]) -> Tuple[Optional[Dict[str, Any]], str]:
+    """Run a GraphQL query: (data, "") or (None, why it failed).
+
+    `railway api` first (CLI 5.28+): it uses the CLI's own authentication, the
+    one `railway ssh` reaches the database with. The bundled railway-api.sh
+    reads only `user.token` from the CLI config, which a browser login on a
+    current CLI leaves unset, so it is the fallback for an older CLI.
+    """
+    payload = json.dumps(variables)
+    code, stdout, stderr = run_railway_command(
+        ["api", query, "--variables", payload, "--compact"], timeout=20)
+    data = _graphql_data(stdout) if code == 0 else None
+    if data is not None:
+        return data, ""
+    why = f"railway api: {_graphql_failure(stdout, stderr)}"
+    api_script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "railway-api.sh")
+    try:
+        result = subprocess.run([api_script, query, payload],
+                                capture_output=True, text=True, timeout=20)
+    except (subprocess.TimeoutExpired, OSError) as exc:
+        return None, f"{why}; railway-api.sh: {type(exc).__name__}"
+    data = _graphql_data(result.stdout) if result.returncode == 0 else None
+    if data is not None:
+        return data, ""
+    return None, f"{why}; railway-api.sh: {_graphql_failure(result.stdout, result.stderr)}"
+
+
+def _source_image(source: Any) -> str:
+    """The image of a service source; "" when it has none (a repository build)."""
+    image = (source or {}).get("image") if isinstance(source, dict) else None
+    return image if isinstance(image, str) else ""
+
+
+def pick_service_image_by_name(instances: List[Dict[str, Any]], service_name: str) -> Tuple[Optional[str], str]:
+    """(image, "") for the one service called `service_name`, else (None, why).
+
+    The image is "" when that service has none (built from a repository).
+    No service, or more than one, with the name is not guessed between: the
+    caller then treats the image as unreadable.
+    """
+    wanted = service_name.strip()
+    matches = [i for i in instances if i.get("serviceName") == wanted]
+    if not matches:
+        matches = [i for i in instances
+                   if str(i.get("serviceName", "")).lower() == wanted.lower()]
+    if not matches:
+        return None, f"no service named '{wanted}' in the environment"
+    if len(matches) > 1:
+        return None, f"{len(matches)} services are named '{wanted}'"
+    return _source_image(matches[0].get("source")), ""
+
+
+def fetch_service_image_by_name(environment_id: Optional[str], service_name: Optional[str]) -> Tuple[Optional[str], str]:
+    """The image of the service the scripts reach with `--service <name>`.
+
+    Used when the scripts reach the service by name (no service ID in the
+    context): the scope has to be read for that same service.
+    """
+    if not environment_id:
+        return None, "no environment: link the project or pass the IDs"
+    if not service_name:
+        return None, "no service named"
+    query = """query instances($id: String!) {
+        environment(id: $id) {
+            serviceInstances { edges { node { serviceName source { image } } } }
+        }
+    }"""
+    data, why = _railway_api(query, {"id": environment_id})
+    try:
+        edges = data["environment"]["serviceInstances"]["edges"]
+        instances = [edge["node"] for edge in edges]
+    except (TypeError, KeyError):
+        return None, why or "the environment's services were not returned"
+    return pick_service_image_by_name(instances, service_name)
+
+
+def fetch_service_image(environment_id: Optional[str], service_id: Optional[str]) -> Tuple[Optional[str], str]:
+    """The image a service is configured with, from the environment config."""
+    if not environment_id or not service_id:
+        return None, "no environment or service ID"
+    query = """query cfg($id: String!) {
+        environment(id: $id) { config(decryptVariables: false) }
+    }"""
+    data, why = _railway_api(query, {"id": environment_id})
+    try:
+        config = data["environment"]["config"] or {}
+        if isinstance(config, str):
+            config = json.loads(config)
+        services = config.get("services") or {}
+    except (TypeError, KeyError, json.JSONDecodeError, AttributeError):
+        return None, why or "the environment config was not returned"
+    if service_id not in services:
+        return None, f"service {service_id} is not in the environment"
+    return _source_image((services[service_id] or {}).get("source")), ""
+
+
+def resolve_support_scope(environment_id: Optional[str], service_id: Optional[str],
+                          service_name: Optional[str] = None) -> Dict[str, Any]:
+    """Whether the database is an official Railway database (support scope applies).
+
+    The service is the one the SSH commands reach: `service_id` when the
+    context has one (explicit IDs or a linked service), otherwise the service
+    named by `--service`.
+
+    An image that cannot be read is treated as official, and the reason says
+    it was not read and why: the safe failure is a recommendation withheld,
+    never a configuration change proposed on a database Railway supports. A
+    service that was read and has no image (built from a repository) is not
+    one of Railway's templates.
+    """
+    if service_id:
+        image, why = fetch_service_image(environment_id, service_id)
+    else:
+        image, why = fetch_service_image_by_name(environment_id, service_name)
+    if image is None:
+        return {
+            "managed": True,
+            "image": None,
+            "reason": f"the service image could not be read ({why}); treated as an official Railway database",
+            "docs": SUPPORT_SCOPE_DOCS,
+        }
+    managed = is_official_database_image(image)
+    if managed:
+        reason = "official Railway database template image"
+    elif image:
+        reason = "custom image; the database is the user's to manage"
+    else:
+        reason = "built from a repository, no image; the database is the user's to manage"
+    return {
+        "managed": managed,
+        "image": image or None,
+        "reason": reason,
+        "docs": SUPPORT_SCOPE_DOCS,
+    }
+
+
+def init_named_service_context(args) -> Optional[str]:
+    """Context for a script that reaches the database by `--service <name>`.
+
+    Explicit IDs set the context, and SSH then goes to that service ID.
+    Without them the context stays empty, so SSH keeps reaching the service
+    named in the linked project: the directory is usually linked to the
+    application, and that service must not replace the one named. Returns the
+    environment to read the support scope in.
+    """
+    global _ctx
+    if args.environment_id and args.service_id:
+        _ctx = RailwayContext(
+            project_id=getattr(args, "project_id", None),
+            environment_id=args.environment_id,
+            service_id=args.service_id,
+        )
+        return args.environment_id
+    return args.environment_id or (get_railway_status() or {}).get("environmentId")
+
+
+def support_scope_refusal(service: str, scope: Dict[str, Any]) -> str:
+    """First line of a script's refusal: what the service is, or that it could not be told."""
+    if scope.get("image"):
+        return f"Not changed: '{service}' is an official Railway database ({scope['image']})."
+    return f"Not changed: '{service}': {scope['reason']}."
+
+
+# What a recommendation may tell the user to run on an official Railway
+# database: the user's own domain (schema, indexes, queries, data, sessions)
+# and reads. Anything else (settings, roles, extensions, server config,
+# restarts of the engine from inside) is the template's configuration and
+# takes the database out of Railway support, so it is dropped. Allowlist,
+# deliberately: a statement kind this list does not name is out.
+_IN_SCOPE_SQL_PREFIXES = (
+    "select", "explain", "show", "with",
+    "vacuum", "analyze", "reindex", "cluster",
+    "create index", "create unique index", "drop index", "alter index",
+    "alter table", "create table", "drop table",
+    "optimize table", "analyze table", "check table",
+    "kill ",
+)
+# A SELECT that only applies a setting change: after a dropped ALTER SYSTEM
+# it is the rest of that change, so it goes with it.
+_OUT_OF_SCOPE_SQL_PREFIXES = (
+    "select pg_reload_conf",
+)
+_IN_SCOPE_REDIS_PREFIXES = (
+    "scan", "info", "slowlog", "memory", "object", "ttl", "type", "dbsize",
+    "client list", "client kill", "config get", "del ", "unlink", "expire",
+)
+_IN_SCOPE_MONGO_PATTERNS = (
+    r"^db\.[A-Za-z0-9_]+\.(createIndex|createIndexes|dropIndex|dropIndexes|getIndexes|stats|find|aggregate|explain|reIndex|totalIndexSize)\(",
+    r"^db\.(currentOp|killOp|getProfilingStatus|serverStatus|stats|getCollectionNames)\(",
+)
+
+
+def is_in_scope_command(command: str) -> bool:
+    """Whether a single recommended command stays inside Railway support scope."""
+    import re
+    text = command.strip()
+    if not text:
+        return True
+    lowered = text.lower()
+    if lowered.startswith("--") or lowered.startswith("#") or lowered.startswith("//"):
+        return True
+    if lowered.startswith(_OUT_OF_SCOPE_SQL_PREFIXES):
+        return False
+    if lowered.startswith(_IN_SCOPE_SQL_PREFIXES):
+        return True
+    if lowered.startswith(_IN_SCOPE_REDIS_PREFIXES):
+        return True
+    return any(re.match(pattern, text) for pattern in _IN_SCOPE_MONGO_PATTERNS)
+
+
+def _filter_commands(commands: List[str]) -> Tuple[List[str], int]:
+    """Keep in-scope commands; a comment stays with the command it annotates."""
+    kept: List[str] = []
+    dropped = 0
+    pending_comments: List[str] = []
+    for line in commands:
+        stripped = line.strip().lower()
+        if stripped.startswith(("--", "#", "//")):
+            pending_comments.append(line)
+            continue
+        if is_in_scope_command(line):
+            kept.extend(pending_comments)
+            kept.append(line)
+        else:
+            dropped += 1
+        pending_comments = []
+    return kept, dropped
+
+
+def support_scope_note(setting: Optional[str] = None, in_scope: Optional[str] = None) -> str:
+    what = f"changing {setting}" if setting else "a configuration change"
+    note = (f"Outside Railway support scope: {what} on an official Railway database by hand "
+            f"takes it out of support ({SUPPORT_SCOPE_DOCS}). Not applied, and no command is given for it.")
+    if in_scope:
+        note += f" In scope instead: {in_scope}"
+    return note
+
+
+def describe_support_scope(scope: Dict[str, Any]) -> str:
+    """One line for a report header."""
+    image = f" (image: {scope['image']})" if scope.get("image") else ""
+    informational = "findings whose remedy is a configuration change are informational"
+    if scope.get("managed") and not scope.get("image"):
+        return f"{scope['reason']}; {informational}"
+    if scope.get("managed"):
+        return f"official Railway database; its configuration is the template's, so {informational}{image}"
+    kind = "custom image" if scope.get("image") else "built from a repository"
+    return f"{kind}; the database is yours to manage{image}"
+
+
+def apply_support_scope(recommendations: List[Dict[str, Any]], scope: Optional[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Rewrite recommendations for an official Railway database.
+
+    A recommendation tagged `scope: "config"` (its remedy is a setting, an
+    extension, a role or the service's own configuration) loses its remedy and
+    commands and becomes an informational finding that says why. Any other
+    recommendation keeps only the commands that stay in scope. On a custom
+    image nothing changes.
+    """
+    if not scope or not scope.get("managed"):
+        return recommendations
+    out: List[Dict[str, Any]] = []
+    for original in recommendations:
+        rec = dict(original)
+        commands = rec.get("commands")
+        if isinstance(commands, list):
+            kept, dropped = _filter_commands(commands)
+            if dropped:
+                rec["commands_outside_scope"] = dropped
+            if kept:
+                rec["commands"] = kept
+            else:
+                rec.pop("commands", None)
+        if rec.get("scope") == "config":
+            note = support_scope_note(rec.get("setting"), rec.get("in_scope"))
+            rec["support_scope"] = "outside"
+            rec.pop("commands", None)
+            rec.pop("restart_required", None)
+            if "observation" in rec:
+                rec["message"] = f"{rec['observation']} {note}"
+            elif "action" in rec:
+                rec["action"] = note
+            elif "message" in rec:
+                rec["message"] = f"{rec['message']} {note}"
+            if not rec.get("keep_priority"):
+                if "priority" in rec:
+                    rec["priority"] = "info"
+                if "severity" in rec:
+                    rec["severity"] = "info"
+        elif rec.get("commands_outside_scope"):
+            rec["support_scope"] = "partial"
+        out.append(rec)
+    return out
+
+
 def info(msg: str) -> None:
     """Print an [INFO] message to stdout."""
     print(f"[INFO] {msg}")
