@@ -28,7 +28,8 @@ import re
 from typing import List
 
 import dal
-from dal import run_psql_query, info, error, confirm_with_user, _init_context, resolve_support_scope
+from dal import (run_psql_query, info, error, confirm_with_user,
+                 init_named_service_context, resolve_support_scope, support_scope_refusal)
 
 
 def parse_preload_libraries(value: str) -> List[str]:
@@ -47,9 +48,8 @@ def parse_preload_libraries(value: str) -> List[str]:
 
 
 def refusal(service: str, scope: dict, instead: str) -> str:
-    image = scope.get("image") or "image not readable, treated as official"
     return (
-        f"Not changed: '{service}' is an official Railway database ({image}).\n"
+        f"{support_scope_refusal(service, scope)}\n"
         "Extensions and shared_preload_libraries are the template's configuration; changing them by hand\n"
         f"takes the database out of Railway support ({scope['docs']}).\n"
         f"{instead}"
@@ -82,8 +82,9 @@ be automated. The user must confirm the action directly.
     service = args.service
 
     # Step 0: refuse on an official Railway database (support scope)
-    _init_context(args)
-    scope = resolve_support_scope(dal._ctx.environment_id, dal._ctx.service_id, service)
+    # for the service this script reaches: the IDs when given, else the one named.
+    environment_id = init_named_service_context(args)
+    scope = resolve_support_scope(environment_id, dal._ctx.service_id, service)
     if scope["managed"]:
         print(refusal(service, scope, "Enable pg_stat_statements with the install-database-extension MCP tool when the Railway MCP server lists it, or from the Database tab in the Railway dashboard instead."))
         return 2

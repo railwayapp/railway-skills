@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Support-scope rules the analysis scripts share (run: python3 scripts/test_support_scope.py)."""
+import argparse
 import os
 import sys
 import unittest
@@ -13,6 +14,7 @@ from dal import (  # noqa: E402
     is_official_database_image,
     pick_service_image_by_name,
     resolve_support_scope,
+    support_scope_refusal,
 )
 
 MANAGED = {"managed": True, "image": "ghcr.io/railwayapp-templates/postgres-ssl:17", "docs": SUPPORT_SCOPE_DOCS}
@@ -72,22 +74,29 @@ class ScopeFollowsTheServiceReached(unittest.TestCase):
     def setUp(self):
         self._by_id, self._by_name = dal.fetch_service_image, dal.fetch_service_image_by_name
         self.calls = []
-        dal.fetch_service_image = lambda env, sid: self.calls.append(("id", sid)) or "pgvector/pgvector:pg17"
+        dal.fetch_service_image = lambda env, sid: self.calls.append(("id", sid)) or ("pgvector/pgvector:pg17", "")
         dal.fetch_service_image_by_name = lambda env, name: (
-            self.calls.append(("name", name)) or (name and pick_service_image_by_name(self.INSTANCES, name)) or None)
+            self.calls.append(("name", name)) or
+            (pick_service_image_by_name(self.INSTANCES, name) if name else (None, "no service named")))
 
     def tearDown(self):
         dal.fetch_service_image, dal.fetch_service_image_by_name = self._by_id, self._by_name
 
     def test_name_picks_one_service_exactly_then_ignoring_case(self):
         pick = lambda name: pick_service_image_by_name(self.INSTANCES, name)
-        self.assertEqual(pick("vectors"), "pgvector/pgvector:pg17")
-        self.assertEqual(pick("postgres"), "ghcr.io/railwayapp-templates/postgres-ssl:17")
-        self.assertEqual(pick("cache"), "redis:8")
-        self.assertEqual(pick("Cache"), "valkey/valkey:8")
-        self.assertIsNone(pick("CACHE"))    # two services, neither exact
-        self.assertIsNone(pick("api"))      # a repo build has no image
-        self.assertIsNone(pick("missing"))
+        self.assertEqual(pick("vectors"), ("pgvector/pgvector:pg17", ""))
+        self.assertEqual(pick("postgres"), ("ghcr.io/railwayapp-templates/postgres-ssl:17", ""))
+        self.assertEqual(pick("cache"), ("redis:8", ""))
+        self.assertEqual(pick("Cache"), ("valkey/valkey:8", ""))
+        self.assertEqual(pick("api"), ("", ""))  # found, built from a repository
+        self.assertEqual(pick("CACHE"), (None, "2 services are named 'CACHE'"))
+        self.assertEqual(pick("missing"), (None, "no service named 'missing' in the environment"))
+
+    def test_a_repository_build_is_read_and_is_not_official(self):
+        scope = resolve_support_scope("env", None, "api")
+        self.assertFalse(scope["managed"])
+        self.assertIsNone(scope["image"])
+        self.assertIn("built from a repository", scope["reason"])
 
     def test_project_only_link_reads_the_service_named(self):
         self.assertFalse(resolve_support_scope("env", None, "vectors")["managed"])
@@ -104,6 +113,82 @@ class ScopeFollowsTheServiceReached(unittest.TestCase):
             scope = resolve_support_scope("env", None, name)
             self.assertTrue(scope["managed"], name)
             self.assertIsNone(scope["image"])
+            self.assertIn("could not be read (", scope["reason"])
+
+    def test_unreadable_is_not_reported_as_an_official_database(self):
+        scope = resolve_support_scope("env", None, "missing")
+        line = support_scope_refusal("missing", scope)
+        self.assertNotIn("is an official Railway database", line)
+        self.assertIn("no service named 'missing'", line)
+        self.assertIn("could not be read", dal.describe_support_scope(scope))
+        official = resolve_support_scope("env", None, "Postgres")
+        self.assertIn("'Postgres' is an official Railway database (ghcr.io/", support_scope_refusal("Postgres", official))
+
+
+class ImageReadUsesTheClisOwnLogin(unittest.TestCase):
+    """`railway api` carries the CLI's authentication; railway-api.sh reads only
+    `user.token`, which a browser login on a current CLI leaves unset."""
+
+    class Helper:
+        def __init__(self, returncode, stdout):
+            self.returncode, self.stdout, self.stderr = returncode, stdout, ""
+
+    def setUp(self):
+        self._cli, self._run = dal.run_railway_command, dal.subprocess.run
+        self.helper_calls = 0
+
+    def tearDown(self):
+        dal.run_railway_command, dal.subprocess.run = self._cli, self._run
+
+    def _helper(self, result):
+        def run(*args, **kwargs):
+            self.helper_calls += 1
+            return result
+        dal.subprocess.run = run
+
+    def test_the_cli_answers_and_the_helper_is_not_called(self):
+        dal.run_railway_command = lambda args, timeout=30: (0, '{"data":{"environment":{"id":"e"}}}', "")
+        self._helper(self.Helper(1, '{"error": "No Railway token found. Run: railway login"}'))
+        self.assertEqual(dal._railway_api("query", {"id": "e"}), ({"environment": {"id": "e"}}, ""))
+        self.assertEqual(self.helper_calls, 0)
+
+    def test_an_older_cli_falls_back_to_the_helper(self):
+        dal.run_railway_command = lambda args, timeout=30: (2, "", "error: unrecognized subcommand 'api'")
+        self._helper(self.Helper(0, '{"data":{"environment":{"id":"e"}}}'))
+        self.assertEqual(dal._railway_api("query", {"id": "e"}), ({"environment": {"id": "e"}}, ""))
+        self.assertEqual(self.helper_calls, 1)
+
+    def test_both_failing_says_why(self):
+        dal.run_railway_command = lambda args, timeout=30: (
+            1, '{"data":null,"errors":[{"message":"Not Authorized"}]}', "Railway API returned 1 GraphQL error(s)")
+        self._helper(self.Helper(1, '{"error": "No Railway token found. Run: railway login"}'))
+        data, why = dal._railway_api("query", {"id": "e"})
+        self.assertIsNone(data)
+        self.assertEqual(why, "railway api: Not Authorized; railway-api.sh: No Railway token found. Run: railway login")
+        self.assertIn(why, resolve_support_scope("env", "svc-id")["reason"])
+
+
+class NamedServiceContext(unittest.TestCase):
+    """enable-pg-stats.py and pg-extensions.py reach the database by --service."""
+
+    def setUp(self):
+        self._status, self._ctx = dal.get_railway_status, dal._ctx
+        dal._ctx = dal.RailwayContext()
+        dal.get_railway_status = lambda: {"projectId": "p", "environmentId": "linked-env", "serviceId": "linked-app"}
+
+    def tearDown(self):
+        dal.get_railway_status, dal._ctx = self._status, self._ctx
+
+    def test_the_linked_service_does_not_replace_the_one_named(self):
+        args = argparse.Namespace(project_id=None, environment_id=None, service_id=None)
+        self.assertEqual(dal.init_named_service_context(args), "linked-env")
+        self.assertIsNone(dal._ctx.service_id)
+        self.assertEqual(dal._ctx.ssh_flags(), ["--native"])  # run_ssh_query then adds --service <name>
+
+    def test_explicit_ids_set_the_context(self):
+        args = argparse.Namespace(project_id="p1", environment_id="e1", service_id="s1")
+        self.assertEqual(dal.init_named_service_context(args), "e1")
+        self.assertEqual(dal._ctx.ssh_flags(), ["--native", "--project", "p1", "--environment", "e1", "--service", "s1"])
 
 
 class CommandAllowlist(unittest.TestCase):

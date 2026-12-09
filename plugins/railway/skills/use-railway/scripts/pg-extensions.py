@@ -33,7 +33,8 @@ from typing import Tuple, List, Optional, Dict, Any
 from dataclasses import dataclass
 
 import dal
-from dal import run_psql_query, info, error, confirm_with_user, _init_context, resolve_support_scope
+from dal import (run_psql_query, info, error, confirm_with_user,
+                 init_named_service_context, resolve_support_scope, support_scope_refusal)
 
 
 @dataclass
@@ -365,13 +366,14 @@ They cannot be automated or run with piped input.
 
     service = args.service
 
+    # Every command reaches the same service: the IDs when given, else the one named.
+    environment_id = init_named_service_context(args)
+
     if args.command in ("install", "uninstall"):
         # Refuse on an official Railway database (support scope); reads are fine.
-        _init_context(args)
-        scope = resolve_support_scope(dal._ctx.environment_id, dal._ctx.service_id, service)
+        scope = resolve_support_scope(environment_id, dal._ctx.service_id, service)
         if scope["managed"]:
-            image = scope.get("image") or "image not readable, treated as official"
-            print(f"Not changed: '{service}' is an official Railway database ({image}).")
+            print(support_scope_refusal(service, scope))
             print("Extensions are the template's configuration; changing them by hand takes the database out of")
             print(f"Railway support ({scope['docs']}).")
             print("Use the Railway MCP server's extension tools (install-database-extension, uninstall-database-extension)")
