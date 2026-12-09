@@ -31,7 +31,40 @@ Common doc paths:
 | Domains, CDN, WAF | `networking/domains`, `networking/cdn`, `networking/waf` |
 | Outbound networking | `networking/outbound-networking`, `networking/static-outbound-ips` |
 
-Fetch official docs first for product behavior questions. Use Central Station only when you need community evidence, prior incidents, or implementation anecdotes.
+Fetch official docs first for product behavior questions. Use the queryable changelog below for what shipped recently on Railway. Use Central Station only when you need community evidence, prior incidents, or implementation anecdotes.
+
+
+## Changelog (product updates)
+
+Railway's changelog is live and queryable through Remote MCP, the CLI, and the public GraphQL API. Prefer these over scraping `railway.com/changelog` or downloading the full `llms-changelog.md` export — they return structured metadata and support server-side search.
+
+### MCP tools (preferred when Remote MCP is available)
+
+- **`list-changelog-entries`**: list recent published entries newest first (`limit`: 1–50, default 20) or filter with `query` (matches titles, descriptions, and Markdown content). Returns `id`, `number`, `title`, `slug`, `date`, `description`, and `url`.
+- **`get-changelog-entry`**: fetch a single entry by `slug`, including its full Markdown `content`.
+
+### CLI (no login required)
+
+```bash
+railway changelog --json                             # recent entries, newest first (default 20)
+railway changelog list --limit 10 --json             # bounded list (1-50)
+railway changelog search <query> --json              # search titles, descriptions, and content
+railway changelog describe <slug> --json             # full Markdown body + metadata for one slug
+```
+
+`railway changelog` uses the public GraphQL endpoint and works without `railway login` or a linked project. Use `--json` for structured output (`{"entries": [...]}` for list/search, single entry object with `content` for describe).
+
+### Public GraphQL fallback
+
+On older CLIs without `railway changelog`, query `changelogEntries(limit: Int, query: String)` and `changelogEntry(slug: String!)` on `https://backboard.railway.com/graphql/v2` (both are public and require no auth):
+
+```bash
+curl -sS -X POST https://backboard.railway.com/graphql/v2 \
+  -H 'content-type: application/json' \
+  -d '{"query":"query($limit: Int, $query: String) { changelogEntries(limit: $limit, query: $query) { title slug publishedAt description url } }","variables":{"limit":10,"query":"railql"}}'
+```
+
+For bulk offline review of the full archive, fall back to `https://railway.com/llms-changelog.md`.
 
 
 ## Central Station (community)
@@ -269,4 +302,4 @@ railway api \
 ## Validated against
 
 - Docs: [api docs](https://docs.railway.com/api/llms-docs.md), [agents.md](https://docs.railway.com/agents), [community.md](https://docs.railway.com/community), [cli/docs.md](https://docs.railway.com/cli/docs), [templates.md](https://docs.railway.com/cli/templates), [metrics.md](https://docs.railway.com/cli/metrics)
-- CLI source: [api.rs (v5.49.1)](https://github.com/railwayapp/cli/blob/v5.49.1/src/commands/api.rs), [client.rs (v5.49.1)](https://github.com/railwayapp/cli/blob/v5.49.1/src/client.rs), [docs.rs](https://github.com/railwayapp/cli/blob/v5.23.3/src/commands/docs.rs), [templates.rs](https://github.com/railwayapp/cli/blob/v5.23.3/src/commands/templates.rs), [metrics.rs](https://github.com/railwayapp/cli/blob/v5.23.3/src/commands/metrics.rs)
+- CLI source: [api.rs (v5.49.1)](https://github.com/railwayapp/cli/blob/v5.49.1/src/commands/api.rs), [changelog.rs](https://github.com/railwayapp/cli/pull/1403), [client.rs (v5.49.1)](https://github.com/railwayapp/cli/blob/v5.49.1/src/client.rs), [docs.rs](https://github.com/railwayapp/cli/blob/v5.23.3/src/commands/docs.rs), [templates.rs](https://github.com/railwayapp/cli/blob/v5.23.3/src/commands/templates.rs), [metrics.rs](https://github.com/railwayapp/cli/blob/v5.23.3/src/commands/metrics.rs)

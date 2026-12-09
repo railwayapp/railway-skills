@@ -45,7 +45,7 @@ References:
 | Trace requests across services | `references/tracing.md` | Enable tracing per service and environment with the `get-tracing` / `set-service-tracing` MCP tools, `railway trace` or the IaC `tracing` block, SDK instrumentation (automatic eBPF instrumentation is unavailable), what to instrument, instrumenting a Function (Bun), provided `OTEL_*` variables, sampling, reading traces with RailQL (`traces`, `spans{trace_id=…}`) or, without it, the `list-traces` / `get-trace` MCP tools or `railway trace list` / `get`, checking coverage with `get-tracing-coverage` |
 | Use a sandbox or build remotely | `references/sandbox.md` | Sandboxes: create/fork, remote exec, remote template builds, checkpoints, port forwarding (requires Priority Boarding) |
 | Analyze databases | `references/analyze-db.md` | Database introspection and performance analysis, then DB-specific refs |
-| Request from API, docs, or community | `references/request.md` | GraphQL mutations, metrics queries, Central Station, official docs |
+| Request from API, changelog, docs, or community | `references/request.md` | Queryable changelog (`list-changelog-entries` / `get-changelog-entry` MCP tools, `railway changelog`), GraphQL mutations, metrics queries, Central Station, official docs |
 
 ## Architecture
 
