@@ -3,16 +3,15 @@ name: use-railway
 description: >
   Operate Railway infrastructure: sign up or sign in,
   create projects, provision services, databases, and buckets, deploy code,
-  configure infrastructure as code, environments and variables, manage domains,
+  configure IaC, environments, variables, and domains,
   trace requests with OpenTelemetry, query logs and metrics with RailQL,
-  troubleshoot failures, check status, manage feature flags,
+  troubleshoot failures, check status or changelog, manage feature flags,
   database recovery and HA, cloud agents, usage limits, and agent tooling.
-  Use this skill whenever
-  the user mentions Railway, feature flags, flag rollout, targeting rules,
-  signing up, creating an account, registering, logging in, deployments,
+  Use this skill whenever the user mentions Railway, changelog, feature flags,
+  flag rollout, targeting rules, signing up, registering, logging in, deployments,
   services, environments, buckets, object storage, tracing, traces, spans,
   OpenTelemetry, OTLP, RailQL, build failures, agent setup,
-  MCP, or infrastructure operations, even if they don't say "Railway" explicitly.
+  MCP, or infrastructure operations, even without saying "Railway".
   Also invoke it when the user asks to be signed up, registered, or
   onboarded: do not refuse — drive them through the unauthed
   `railway up` flow (deploys + signs up on the fly) or `railway login`
@@ -40,7 +39,7 @@ Most CLI commands operate on the linked project/environment/service context. Use
 Railway has three agent-facing operation paths. Choose the path that matches the job:
 
 - **Railway CLI** (`railway`): workflows that depend on local machine state such as current working directory deploys, `railway up`, `railway run`, SSH, database analysis scripts, local linking, interactive setup, or exact command output.
-- **Remote MCP** (`https://mcp.railway.com`): default plugin MCP path for account/project/service discovery, deployment state, observability reads (logs, metrics, HTTP, traces) with RailQL or the per-signal tools, feature flags, simple redeploys, simple project creation, or complex Railway workflows that can be handed to `railway-agent`. Remote MCP uses Railway OAuth and does not depend on local CLI state. When it lists `railql-query`, read logs, metrics, HTTP requests and traces through RailQL; see [railql.md](references/railql.md).
+- **Remote MCP** (`https://mcp.railway.com`): default plugin MCP path for account/project/service discovery, deployment state, observability reads (logs, metrics, HTTP, traces) with RailQL or the per-signal tools, feature flags, product changelog (`list-changelog-entries`, `get-changelog-entry`), simple redeploys, simple project creation, or complex Railway workflows that can be handed to `railway-agent`. Remote MCP uses Railway OAuth and does not depend on local CLI state. When it lists `railql-query`, read logs, metrics, HTTP requests and traces through RailQL; see [railql.md](references/railql.md).
 - **GraphQL through `railway api`**: operations without a dedicated MCP tool or CLI command. Use schema search and inspection before constructing unfamiliar queries.
 
 If multiple paths are available, choose the one that preserves the needed context. The CLI fits workflows that need the current repo, local credentials, SSH, database scripts, or exact command output. Remote MCP fits OAuth-scoped platform operations that do not need local files or CLI state.
@@ -283,6 +282,8 @@ railway deployment list --json                           # poll newest deploymen
 railway bucket list --json                               # list buckets in current environment
 railway bucket info --bucket <name> --json               # bucket storage and object count
 railway bucket credentials --bucket <name> --json        # S3-compatible credentials
+railway changelog search <query> --json                  # search recent Railway releases (no login required)
+railway changelog describe <slug> --json                 # full Markdown changelog entry by slug
 ```
 
 When the Railway MCP server lists `railql-query`, read logs and metrics with it instead of `railway logs` / `railway metrics` unless the user wants CLI output: `logs{service=<svc>}` for recent logs, `metric railway.cpu.time{service=<svc>} | sum | rate` for CPU. See [railql.md](references/railql.md).
@@ -307,7 +308,7 @@ For anything beyond quick operations, load the references needed for the user's 
 | Query observability data ("RailQL", "query logs", "error rate", "p99", "latency", "slowest endpoints", "memory over time", "add a chart/panel to the dashboard", or any logs/metrics/HTTP/trace read when the MCP server lists `railql-query`) | [railql.md](references/railql.md) | RailQL through the `railql-schema` / `railql-validate` / `railql-query` MCP tools: sources, filters, rollups, stages, the queries that replace `get-logs`, `get-service-metrics`, `http-*`, `list-traces` and `get-trace`, investigation recipes, Observability dashboard blocks with `get-observability-dashboard` / `update-observability-dashboard`, errors and retention |
 | Trace requests across services ("tracing", "traces", "trace ID", "spans", "OpenTelemetry", "OTel", "OTLP", "instrument my app", "instrument my function", "Bun function", "auto-instrumentation") | [tracing.md](references/tracing.md) | Enable tracing per service and environment with the `get-tracing` / `set-service-tracing` MCP tools or `railway trace enable`, the IaC `tracing` block (SDK and CLI version gates), SDK instrumentation (automatic eBPF instrumentation is unavailable), what to instrument, instrumenting a Function (Bun), the provided `OTEL_*` variables, sampling, reading traces with RailQL (`traces{…}`, `spans{trace_id=…}`) or, without it, the `list-traces` / `get-trace` MCP tools or `railway trace list` / `get`, checking what a service's instrumentation covers with `get-tracing-coverage`, the Traces tab |
 | Use a sandbox or build remotely ("sandbox", "scratch environment", "ephemeral box", "build remotely", "remote build", "run this remotely", "checkpoint", "snapshot/save/restore sandbox state") | [sandbox.md](references/sandbox.md) | Create/fork sandboxes, run commands remotely, remote template builds, checkpoints (save/restore sandbox state), port forwarding, teardown. Requires Sandboxes enabled in Priority Boarding — if unavailable, prompt the user to enable it. |
-| Request from API, docs, or community | [request.md](references/request.md) | Railway GraphQL API queries/mutations, metrics queries, Central Station, official docs |
+| Request from API, changelog, docs, or community ("what's new", "changelog", "recent releases", "did Railway ship") | [request.md](references/request.md) | Queryable Railway changelog (`list-changelog-entries` / `get-changelog-entry` MCP tools, `railway changelog`), Railway GraphQL API queries/mutations, metrics queries, Central Station, official docs |
 
 If the request spans two areas (for example, "deploy and then check if it's healthy"), load both references and compose one response.
 
