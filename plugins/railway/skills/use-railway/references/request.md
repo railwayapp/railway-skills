@@ -23,6 +23,7 @@ Common doc paths:
 | CLI reference | `cli`, `cli/<command>` |
 | Projects | `projects` |
 | Deployments | `deployments` |
+| Websites | `websites` |
 | Volumes | `volumes` |
 | Variables | `variables` |
 | Infrastructure as Code | `infrastructure-as-code`, `infrastructure-as-code/reference` |

@@ -211,6 +211,8 @@ Natural language mapping: "add replicas in Europe" → `europe-west4-drams3a`, "
 
 **Variables**: `variables.<KEY>.value` (string), `variables.<KEY>.isOptional` (boolean), `variables.<KEY>.isSealed` (boolean). Delete a variable by setting it to `null`.
 
+**Website** (JSON patch via `railway environment edit --json`; applies on next deploy): `website.static` (string output directory relative to app such as `"dist"` or `"public"`, `false` to run a server behind Railway CDN, or `null` for Railpack auto-detection), `website.fallback` (string fallback file inside the output directory, e.g. `"index.html"` for SPA routing; not used in server mode). See [deploy.md](deploy.md#websites).
+
 **Lifecycle**: `isDeleted` (boolean) removes the service. `isCreated` (boolean) marks as new. Prefer `railway service delete` for normal service deletion.
 
 **Storage**: `volumeMounts.<volume-id>.mountPath` (string), `volumes.<volume-id>.isDeleted` (boolean)
@@ -254,7 +256,7 @@ railway domain example.com --service <service> --json      # add a custom domain
 railway domain example.com --service <service> --port 8080 --json
 ```
 
-One Railway-provided domain is allowed per service. Multiple custom domains are supported. Custom domain creation returns the DNS records to add at the DNS provider. Add both the routing record and ownership verification record exactly as returned.
+One Railway-provided domain is allowed per service. Multiple custom domains are supported (Website services automatically receive a `*.up.railway.app` domain and include 1 custom domain even on the Free plan, with higher limits on Hobby and Pro; Railway Authentication is not available on Websites). Custom domain creation returns the DNS records to add at the DNS provider. Add both the routing record and ownership verification record exactly as returned.
 
 Requests to a custom domain can return `404` until Railway verifies the ownership `TXT` record. DNS can take up to 72 hours to propagate.
 
@@ -356,7 +358,7 @@ Static Outbound IP changes are committed directly but require a redeploy before 
 
 ### CDN caching
 
-CDN caching is service-scoped and requires an applied public domain.
+CDN caching is service-scoped and requires an applied public domain. [Website services](deploy.md#websites) run behind Railway CDN automatically without opting in: static Websites use immutable release-scoped cache keys with zero-purge deploys and instant rollbacks, while dynamic Websites cache static assets by default and auto-purge cached HTML on deploy.
 
 ```bash
 railway cdn status --service <service> --json
@@ -402,6 +404,6 @@ While active, browser visitors must pass a check. Non-browser API clients and we
 
 ## Validated against
 
-- Docs: [environment.md](https://docs.railway.com/cli/environment), [variable.md](https://docs.railway.com/cli/variable), [domain.md](https://docs.railway.com/cli/domain), [tcp-proxy.md](https://docs.railway.com/cli/tcp-proxy), [private-network.md](https://docs.railway.com/cli/private-network), [outbound-network.md](https://docs.railway.com/cli/outbound-network), [cdn.md](https://docs.railway.com/cli/cdn), [waf.md](https://docs.railway.com/cli/waf), [webhooks.md](https://docs.railway.com/observability/webhooks)
-- Platform source (railwayapp/mono): `packages/backboard/src/handlers/http/routes/mcp/tools/webhooks.ts` (webhook MCP tools), `packages/backboard/src/controllers/notifications/validation.ts` (`validateWebhookHeaders`), `packages/backboard/src/graphql/v2/schema/schema.graphql` (`webhookTest`, `WebhookHeaderInput`)
+- Docs: [environment.md](https://docs.railway.com/cli/environment), [websites.md](https://docs.railway.com/websites), [variable.md](https://docs.railway.com/cli/variable), [domain.md](https://docs.railway.com/cli/domain), [tcp-proxy.md](https://docs.railway.com/cli/tcp-proxy), [private-network.md](https://docs.railway.com/cli/private-network), [outbound-network.md](https://docs.railway.com/cli/outbound-network), [cdn.md](https://docs.railway.com/cli/cdn), [waf.md](https://docs.railway.com/cli/waf), [webhooks.md](https://docs.railway.com/observability/webhooks)
+- Platform source (railwayapp/mono): `packages/backboard/src/handlers/http/routes/mcp/tools/webhooks.ts` (webhook MCP tools), `packages/backboard/src/controllers/notifications/validation.ts` (`validateWebhookHeaders`), `packages/backboard/src/graphql/v2/schema/schema.graphql` (`webhookTest`, `WebhookHeaderInput`), `common/javascript/models/src/environment/schema.ts` (`serviceWebsiteSchema`)
 - CLI source: [environment/mod.rs](https://github.com/railwayapp/cli/blob/v5.23.3/src/commands/environment/mod.rs), [environment/edit.rs](https://github.com/railwayapp/cli/blob/v5.23.3/src/commands/environment/edit.rs), [variable.rs](https://github.com/railwayapp/cli/blob/v5.49.1/src/commands/variable.rs), [domain.rs](https://github.com/railwayapp/cli/blob/v5.23.3/src/commands/domain.rs), [tcp_proxy.rs](https://github.com/railwayapp/cli/blob/v5.23.3/src/commands/tcp_proxy.rs), [private_network.rs](https://github.com/railwayapp/cli/blob/v5.23.3/src/commands/private_network.rs), [outbound_networking.rs](https://github.com/railwayapp/cli/blob/v5.23.3/src/commands/outbound_networking.rs), [cdn.rs](https://github.com/railwayapp/cli/blob/v5.23.3/src/commands/cdn.rs), [waf.rs](https://github.com/railwayapp/cli/blob/v5.23.3/src/commands/waf.rs)
