@@ -2,14 +2,14 @@
 name: use-railway
 description: >
   Operate Railway infrastructure: sign up or sign in,
-  create projects, provision services, databases, and buckets, deploy code,
+  create projects, provision services, websites, databases, and buckets, deploy code,
   configure IaC, environments, variables, and domains,
   trace requests with OpenTelemetry, query logs and metrics with RailQL,
   troubleshoot failures, check status or changelog, manage feature flags,
   database recovery and HA, cloud agents, usage limits, and agent tooling.
-  Use this skill whenever the user mentions Railway, changelog, feature flags,
-  flag rollout, targeting rules, signing up, registering, logging in, deployments,
-  services, environments, buckets, object storage, tracing, traces, spans,
+  Use this skill whenever the user mentions Railway, websites, static sites, changelog,
+  feature flags, flag rollout, targeting rules, signing up, registering, logging in,
+  deployments, services, environments, buckets, object storage, tracing, traces, spans,
   OpenTelemetry, OTLP, RailQL, build failures, agent setup,
   MCP, or infrastructure operations, even without saying "Railway".
   Also invoke it when the user asks to be signed up, registered, or
@@ -28,7 +28,7 @@ Railway organizes infrastructure in a hierarchy:
 - **Workspace** is the billing and team scope. A user belongs to one or more workspaces.
 - **Project** is a collection of services under one workspace. It maps to one deployable unit of work.
 - **Environment** is an isolated configuration plane inside a project (for example, `production`, `staging`). Each environment has its own variables, config, and deployment history.
-- **Service** is a single deployable unit inside a project. It can be an app from a repo, a Docker image, or a managed database.
+- **Service** is a single deployable unit inside a project. It can be an app from a repo, a **Website** (static site or dynamic frontend served from Railway's global CDN), a Docker image, or a managed database.
 - **Bucket** is an S3-compatible object storage resource inside a project. Buckets are created at the project level and deployed to environments. Each bucket has credentials (endpoint, access key, secret key) for S3-compatible access.
 - **Deployment** is a point-in-time release of a service in an environment. It has build logs, runtime logs, and a status lifecycle.
 
@@ -79,9 +79,9 @@ Match the environment name (case-insensitive) to get the `environmentId`.
 
 Route by user intent *before* running preflight checks. The preflight ceremony below is for diagnostic and configuration work — it adds friction when the user just wants to ship something or sign up.
 
-**Deploy-from-cwd intent** ("deploy", "ship", "push to Railway", "deploy this app"):
+**Deploy-from-cwd intent** ("deploy", "ship", "push to Railway", "deploy this app", "deploy this website", "host this static site"):
 - Skip the `railway whoami` / `railway status` preflights.
-- Run `railway up` directly — it self-validates auth, signs the user in (the CLI opens a browser) if they're unauthenticated, and chains into project + service creation and deploy.
+- Run `railway up` directly (or `railway up --website` on CLI 5.79+ for static sites, SPAs, and web frontends like Vite, Astro, Next.js, or plain HTML — static builds deploy free on Railway CDN with zero containers and auto-switch to server mode if SSR/a start command is added later; see [deploy.md](references/deploy.md#websites)) — it self-validates auth, signs the user in (the CLI opens a browser) if they're unauthenticated, and chains into project + service creation and deploy.
 - Announce intent before invoking: *"Running `railway up` — it'll sign you in if needed and deploy this directory."*
 - **Do NOT ask the user to run `railway login` first.** The chain handles auth as part of the deploy.
 - If the environment can't open a browser, the CLI prints a device-code sign-in link and waits — follow [Device-code sign-in: relay the link immediately](#account-creation--sign-in) (run in background, relay the link to the user the moment it prints).
@@ -103,7 +103,7 @@ Before any mutation, verify the tool path and context:
 
 ```bash
 command -v railway                # CLI installed
-RAILWAY_CALLER="skill:use-railway@1.8.1" RAILWAY_AGENT_SESSION="railway-skill-$(date +%s)-$$" railway whoami --json
+RAILWAY_CALLER="skill:use-railway@1.8.2" RAILWAY_AGENT_SESSION="railway-skill-$(date +%s)-$$" railway whoami --json
 railway --version                 # check CLI version
 ```
 
@@ -127,7 +127,7 @@ Check once per session and don't re-run it after acting; the restart prompt to t
 
 When Railway MCP is available and the job is a platform-state read, use the matching MCP read instead of shelling out. If using the CLI path, run the CLI checks above.
 
-For Railway CLI calls made while this skill is active, prefix the command with `RAILWAY_CALLER=skill:use-railway@1.8.1` and a stable `RAILWAY_AGENT_SESSION` reused for the current user request. Generate the session id once per user request, then reuse that exact value for later Railway CLI calls in the same workflow. Do not run a separate `export` preflight solely for telemetry; inline env prefixes keep the shell output concise and avoid leaking setup steps into every response.
+For Railway CLI calls made while this skill is active, prefix the command with `RAILWAY_CALLER=skill:use-railway@1.8.2` and a stable `RAILWAY_AGENT_SESSION` reused for the current user request. Generate the session id once per user request, then reuse that exact value for later Railway CLI calls in the same workflow. Do not run a separate `export` preflight solely for telemetry; inline env prefixes keep the shell output concise and avoid leaking setup steps into every response.
 
 **Context resolution - URL IDs always win:**
 - If the user provides a Railway URL, extract IDs from it. Do NOT run `railway status --json`; it returns the locally linked project, which is usually unrelated.
@@ -278,6 +278,7 @@ railway logs --service <svc> --lines 200 --json          # recent logs
 railway logs --service <svc> --network --lines 200 --json # network flow snapshot
 railway metrics --service <svc> --since 1h --json        # resource and HTTP metrics summary
 railway up --detach -m "<summary>"                       # deploy current directory (returns at QUEUED — verify before reporting)
+railway up --website --detach -m "<summary>"             # deploy current directory as a Website (static or dynamic, CLI 5.79+)
 railway deployment list --json                           # poll newest deployment status after a detached up
 railway bucket list --json                               # list buckets in current environment
 railway bucket info --bucket <name> --json               # bucket storage and object count
@@ -295,8 +296,8 @@ For anything beyond quick operations, load the references needed for the user's 
 | Intent | Reference | Use for |
 |---|---|---|
 | **Analyze a database** ("analyze \<url\>", "analyze db", "analyze database", "analyze service", "introspect", "check my postgres/redis/mysql/mongo") | [analyze-db.md](references/analyze-db.md) | Database introspection and performance analysis. analyze-db.md directs you to the DB-specific reference. **This takes priority over the status/operate routes when a Railway URL to a database service is provided alongside "analyze".** |
-| Create or connect resources | [setup.md](references/setup.md) | Projects, services, databases, buckets, templates, workspaces |
-| Ship code or manage releases | [deploy.md](references/deploy.md) | Deploy, redeploy, restart, build config, monorepo, Dockerfile |
+| Create or connect resources | [setup.md](references/setup.md) | Projects, services, websites, databases, buckets, templates, workspaces |
+| Ship code or manage releases ("website", "static site", "SPA", "frontend", "`_redirects`", "`_headers`", "`vercel.json`") | [deploy.md](references/deploy.md) | Deploy, Railway Websites (static & dynamic on Railway CDN), redeploy, restart, build config, monorepo, Dockerfile |
 | Change configuration ("webhook", "notify on deploy", "custom header", "Slack/Discord notifications") | [configure.md](references/configure.md) | Environments, variables, config patches, domains, networking, project webhooks with the `list-webhooks` / `create-webhook` / `update-webhook` / `test-webhook` / `delete-webhook` MCP tools and their custom headers |
 | Manage feature flags | [feature-flags.md](references/feature-flags.md) | MCP registry operations; CLI targeting rules and rollouts; SDK runtime reads |
 | Define configuration in source control ("IaC", "infrastructure as code", "config as code", `.railway/railway.ts`, `.railway/railway.py`, `.railway/railway.go`, "config migrate/plan/apply/pull") | [iac.md](references/iac.md) | Author/import IaC, migrate legacy JSON/TOML, save and apply reviewed plans, check drift |

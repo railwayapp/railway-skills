@@ -109,6 +109,30 @@ If a matching database already exists, skip creation and wire the existing servi
 
 Empty services have no source until you configure one. This is the right pattern when you need to set source repo, branch, or build config before the first deploy.
 
+### Create or convert a Website
+
+To create a Website service (static site or dynamic web app served from Railway's global CDN):
+
+- **From a local directory (CLI 5.79+)**: run `railway up --website` (creates a Website service automatically when no matching service exists; see [deploy.md](deploy.md#websites)).
+- **From a GitHub repo**: select **Website** on `railway.com/new` (or **Create → Website** in an existing project canvas).
+- **Via GraphQL (`railway api`)**: create a Website service with `serviceCreate` passing `kind: WEBSITE`, or convert an existing ordinary service with `serviceKindUpdate`:
+
+```bash
+railway api \
+  'mutation createWebsite($input: ServiceCreateInput!) {
+    serviceCreate(input: $input) { id name kind }
+  }' \
+  --variables '{"input":{"projectId":"<project-id>","environmentId":"<env-id>","name":"web","kind":"WEBSITE"}}'
+
+railway api \
+  'mutation convertToWebsite($input: ServiceKindUpdateInput!) {
+    serviceKindUpdate(input: $input)
+  }' \
+  --variables '{"input":{"serviceId":"<service-id>","kind":"WEBSITE"}}'
+```
+
+`serviceKindUpdate` redeploys the service in every environment where it has a deployment and is one-way in v1 (a Website cannot be converted back to an ordinary service yet). Websites cannot use a raw Docker image source or attach volumes, cron schedules, or TCP proxies — add backends, databases, workers, or volumes as separate services in the same project.
+
 ### Connect a database to a service
 
 After `railway add --database <type>`, the database creates connection variables automatically. Wire them to your app service using variable references:
@@ -319,7 +343,9 @@ When setting up a new service from source, detect the project type from marker f
 | `requirements.txt` or `pyproject.toml` | Python |
 | `go.mod` | Go |
 | `Cargo.toml` | Rust |
-| `index.html` (no package.json) | Static site |
+| `index.html` (no package.json) | Static site (deploy with `railway up --website`) |
+
+For static sites, SPAs, and frontend frameworks (Vite, Astro, Next.js, React Router, Angular, Expo Web), deploy as a [Website](deploy.md#websites) (`railway up --website`): static builds serve free from Railway CDN with zero containers, and the same Website switches automatically to a server behind Railway CDN if SSR or server routes are added later.
 
 ### Monorepo detection
 
@@ -370,6 +396,6 @@ When creating projects, Railway uses the default workspace unless `--workspace` 
 
 ## Validated against
 
-- Docs: [cli.md](https://docs.railway.com/cli), [init.md](https://docs.railway.com/cli/init), [add.md](https://docs.railway.com/cli/add), [link.md](https://docs.railway.com/cli/link), [project.md](https://docs.railway.com/cli/project), [service.md](https://docs.railway.com/cli/service), [connect.md](https://docs.railway.com/cli/connect), [templates.md](https://docs.railway.com/cli/templates), [list.md](https://docs.railway.com/cli/list), [whoami.md](https://docs.railway.com/cli/whoami)
+- Docs: [cli.md](https://docs.railway.com/cli), [websites.md](https://docs.railway.com/websites), [init.md](https://docs.railway.com/cli/init), [add.md](https://docs.railway.com/cli/add), [link.md](https://docs.railway.com/cli/link), [project.md](https://docs.railway.com/cli/project), [service.md](https://docs.railway.com/cli/service), [connect.md](https://docs.railway.com/cli/connect), [templates.md](https://docs.railway.com/cli/templates), [list.md](https://docs.railway.com/cli/list), [whoami.md](https://docs.railway.com/cli/whoami)
 - CLI source: [init.rs](https://github.com/railwayapp/cli/blob/v5.23.3/src/commands/init.rs), [add.rs](https://github.com/railwayapp/cli/blob/v5.23.3/src/commands/add.rs), [project.rs](https://github.com/railwayapp/cli/blob/v5.23.3/src/commands/project.rs), [service.rs](https://github.com/railwayapp/cli/blob/v5.23.3/src/commands/service.rs), [connect.rs](https://github.com/railwayapp/cli/blob/v5.49.1/src/commands/connect.rs), [templates.rs](https://github.com/railwayapp/cli/blob/v5.23.3/src/commands/templates.rs), [list.rs](https://github.com/railwayapp/cli/blob/v5.23.3/src/commands/list.rs), [bucket.rs](https://github.com/railwayapp/cli/blob/v5.23.3/src/commands/bucket.rs)
 - API command: [api.rs (v5.49.1)](https://github.com/railwayapp/cli/blob/v5.49.1/src/commands/api.rs)

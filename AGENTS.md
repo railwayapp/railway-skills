@@ -32,8 +32,8 @@ References:
 
 | Intent | Reference | Use for |
 |---|---|---|
-| Create or connect resources | `references/setup.md` | Projects, services, databases, buckets, templates, workspaces |
-| Ship code or manage releases | `references/deploy.md` | Deploy, redeploy, restart, build config, monorepo, Dockerfile |
+| Create or connect resources | `references/setup.md` | Projects, services, websites, databases, buckets, templates, workspaces |
+| Ship code or manage releases | `references/deploy.md` | Deploy, Railway Websites (static & dynamic), redeploy, restart, build config, monorepo, Dockerfile |
 | Change configuration | `references/configure.md` | Environments, variables, config patches, domains, networking, project webhooks and their custom headers |
 | Manage feature flags | `references/feature-flags.md` | MCP registry operations; CLI targeting rules and rollouts; SDK runtime reads |
 | Define configuration in source control | `references/iac.md` | TypeScript/Python/Go IaC, legacy migration, imports, saved plans, apply and drift checks |
