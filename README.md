@@ -59,8 +59,8 @@ Claude](https://claude.ai/directory/connectors/railway) from Claude's connector
 directory. The connector uses Railway's hosted MCP server and OAuth, so it
 doesn't require the Railway CLI.
 
-For terminal-based workflows with Railway's agent skill and hooks, install the
-Claude Code plugin.
+For terminal-based workflows with Railway's agent skill, install the Claude Code
+plugin.
 
 ### Claude Code
 
