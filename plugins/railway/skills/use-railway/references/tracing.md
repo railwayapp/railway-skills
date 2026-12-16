@@ -228,7 +228,7 @@ Docs: [Functions](https://docs.railway.com/observability/tracing/functions).
 
 ## Read traces
 
-**With RailQL.** When the Railway MCP server lists `railql-query`, read traces through it; `list-traces` and `get-trace` are not served to those accounts. Pass `projectId` and the `environmentId` the traces were exported from:
+**With RailQL.** When the Railway MCP server lists `railql-query`, read traces through it rather than `list-traces` and `get-trace`, which stay listed only for clients without RailQL. Pass `projectId` and the `environmentId` the traces were exported from:
 
 | Instead of | Query |
 |---|---|
