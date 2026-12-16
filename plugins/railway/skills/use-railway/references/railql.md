@@ -265,9 +265,17 @@ metric railway.memory.usage{service=api} | sum by deployment
 Railway counts the log lines and spans it drops at ingest, per environment, so a gap has an explanation:
 
 - `railway.dropped_logs`: runtime log lines a service wrote that Railway dropped.
-- `railway.dropped_spans`: spans a service exported that Railway rejected, such as those over the per-replica export limit (see [Sampling](tracing.md#sampling)).
+- `railway.dropped_spans`: spans a service exported that Railway dropped or rejected.
 
-Both are Counters. Each point carries `service`, `deployment` and `replica` like the other built-in metrics, plus `reason`. Log lines dropped by the per-deployment rate limit have no `replica`. `rate_limited` is the reason to expect: the service sent more than its limit allows. Group `by reason` rather than filtering on a value you haven't seen, since the set of reasons can grow. The counts are written once a minute, so the last minute of a range can read low, and they are kept 90 days like other metrics.
+Both are Counters with exact counts. Each point carries `service`, `deployment` and `replica` like the other built-in metrics, plus `reason`. Log lines dropped by the per-deployment rate limit have no `replica`. The counts are written once a minute, so the last minute of a range can read low, and they are kept 90 days like other metrics.
+
+| `reason` | On | Means | Do |
+|---|---|---|---|
+| `rate_limited` | both | The replica sent more than its limit allows; for spans that's 1,000 per 10 seconds, and the SDK gets a partial success | Spans: disable noisy instrumentations or sample in the SDK ([Sampling](tracing.md#sampling)). Logs: log less, e.g. no debug output in production and a summary instead of a line per item in a loop |
+| `too_old` | spans | The span ended more than 10 minutes before it reached Railway | Look for an exporter that holds spans back: a long batch delay, or retries after an outage |
+| `blocked` | spans | Railway has blocked trace ingest for the project | Contact Railway support; nothing in the app changes it |
+
+Group `by reason` rather than filtering on a value you haven't seen, since the set of reasons can grow.
 
 ```railql
 metric railway.dropped_logs | sum by service, reason
@@ -284,9 +292,7 @@ Run the first with `stepSeconds: 0` for a total per service over the range. No d
 - **Drops before Railway.** Spans an SDK's queue discards before export, or exports that never reach Railway. The SDK's own logs show those.
 - **Sampling.** Spans an SDK sampler leaves out, requests the edge doesn't trace and requests with a cleared `traceparent` flag were never recorded, so they aren't drops.
 - **Truncation.** Values Railway shortens, such as long attributes or log lines, are kept, so they aren't counted.
-- **Railway's own delivery failures.** Data accepted and then lost inside Railway is a Railway incident, not a limit the service hit; check [status.railway.com](https://status.railway.com).
-
-**Act on the reason.** For spans over the limit, disable noisy instrumentations or sample in the SDK ([Sampling](tracing.md#sampling)). For log lines, log less: drop debug output in production, and log a summary instead of a line per item in a loop.
+- **Railway's own failures.** Data lost inside Railway after it arrived, or turned away while Railway has ingest switched off during an incident, isn't a limit the service hit; check [status.railway.com](https://status.railway.com).
 
 ## Dashboard panels
 
@@ -316,4 +322,4 @@ Limits such as series per source, sources per query and query length are default
 
 - Docs: [RailQL](https://docs.railway.com/observability/railql), [How RailQL works](https://docs.railway.com/observability/railql/how-it-works), [Language reference](https://docs.railway.com/observability/railql/language-reference), [Data sources](https://docs.railway.com/observability/railql/data-sources), [Cookbook](https://docs.railway.com/observability/railql/cookbook), [Explorer and dashboards](https://docs.railway.com/observability/railql/explorer-and-dashboards), [Errors and limits](https://docs.railway.com/observability/railql/errors-and-limits)
 - Railway MCP (`https://mcp.railway.com`) tool descriptions and schemas: `railql-query`, `railql-schema`, `railql-validate`, `get-observability-dashboard`, `update-observability-dashboard`, and the refusals of the tools RailQL replaces
-- Every query in this file checked with `railql-validate` against a production environment; event-stream paging, `columns` and `stepSeconds: 0` checked with `railql-query`. The `railway.dropped_logs` and `railway.dropped_spans` queries and `W_DATA_DROPPED` were written from the monitoring pipeline change that records the counts, before the metrics were live, so validate them before relying on the exact output
+- Every query in this file checked with `railql-validate` against a production environment; event-stream paging, `columns` and `stepSeconds: 0` checked with `railql-query`. The `railway.dropped_logs` and `railway.dropped_spans` queries and `W_DATA_DROPPED` were written from the ingest changes that record the counts (their reasons and limits included), before the metrics were live, so validate them before relying on the exact output
