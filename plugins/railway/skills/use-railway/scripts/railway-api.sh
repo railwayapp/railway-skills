@@ -50,8 +50,9 @@ HEADERS=(
 
 # Keep the token and the request body out of argv: /proc/<pid>/cmdline is
 # readable by any other local user, so anything passed as an argument leaks on a
-# shared host. The bearer goes in through --config on a pipe, the payload on stdin.
+# shared host. The bearer header is read from a file (-H @FILE, here a pipe from
+# process substitution, so it never touches disk); the payload comes on stdin.
 printf '%s' "$PAYLOAD" | curl -s https://backboard.railway.com/graphql/v2 \
   "${HEADERS[@]}" \
-  --config <(printf 'header = "Authorization: Bearer %s"\n' "$TOKEN") \
+  -H @<(printf 'Authorization: Bearer %s\n' "$TOKEN") \
   -d @-

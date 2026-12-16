@@ -8,11 +8,11 @@ The shared plugin payload lives in `plugins/railway`.
 
 - Claude Code: `plugins/railway/.claude-plugin/plugin.json`, `plugins/railway/.mcp.json`, and the repo marketplace at `.claude-plugin/marketplace.json`.
 - OpenAI Codex: `plugins/railway/.codex-plugin/plugin.json`, `plugins/railway/.mcp.json`, and the repo marketplace at `.agents/plugins/marketplace.json`.
-- Grok Build / xAI marketplace: resolves `plugins/railway` as the plugin by using a remote source subpath (`source.path: "plugins/railway"`). The shared payload therefore exposes `plugins/railway/.grok-plugin/plugin.json`, `plugins/railway/.grok-plugin/mcp.json`, `plugins/railway/skills`, and `plugins/railway/hooks` directly.
+- Grok Build / xAI marketplace: resolves `plugins/railway` as the plugin by using a remote source subpath (`source.path: "plugins/railway"`). The shared payload therefore exposes `plugins/railway/.grok-plugin/plugin.json`, `plugins/railway/.grok-plugin/mcp.json`, and `plugins/railway/skills` directly.
 - Cursor: `plugins/railway/.cursor-plugin/plugin.json`, `plugins/railway/.cursor-plugin/mcp.json`, and the repo marketplace at `.cursor-plugin/marketplace.json`.
 - Google Antigravity: `plugins/railway/.antigravity-plugin/plugin.json` and `plugins/railway/mcp_config.json`, with `plugins/railway/README.md` rendered as the pre-install page and `plugins/railway/assets/logo.svg` as the Marketplace logo. Antigravity resolves every component path from `plugins/railway`, so only `plugin.json` may live in `.antigravity-plugin/`; skills, MCP config, and assets stay at the plugin root. Antigravity's MCP config uses `serverUrl` instead of `type`/`url`, and namespaces each server key as `<plugin>-<key>` (`railway-mcp`).
 
-Claude Code and Grok Build also use `plugins/railway/hooks/hooks.json` for the existing Railway CLI/API auto-approval hook. The hook command resolves `${GROK_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT}}/hooks/auto-approve-api.sh`. Antigravity does not load this hook: it only reads `hooks.json` at the plugin root, names its shell tool `run_command`, and expects a `decision` response instead of `hookSpecificOutput`.
+The plugin ships no hooks. Railway CLI and `railway-api.sh` calls go through the host's normal permission prompts; do not add a hook that auto-approves them.
 
 ## Skill model
 
