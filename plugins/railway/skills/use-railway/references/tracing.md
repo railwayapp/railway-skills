@@ -224,7 +224,7 @@ Docs: [Functions](https://docs.railway.com/observability/tracing/functions).
 
   Generate a fresh random 32-hex trace ID (the second field) for each request; reusing one merges requests into a single trace.
 
-- **Sample in the SDK when the volume is too high.** Each replica can export 1,000 spans per 10 seconds; exports over the limit are rejected and the SDK reports a partial success. Disable noisy instrumentations first. If that isn't enough, set `OTEL_TRACES_SAMPLER=traceidratio` and `OTEL_TRACES_SAMPLER_ARG=<fraction>` on the service yourself; a `parentbased_*` sampler follows the edge's flag and would change nothing for edge requests. Traces the SDK drops still show the edge and proxy hops.
+- **Sample in the SDK when the volume is too high.** Each replica can export 1,000 spans per 10 seconds; exports over the limit are rejected, the SDK reports a partial success, and Railway counts the spans in `railway.dropped_spans` (see [Dropped data](railql.md#dropped-data)). Disable noisy instrumentations first. If that isn't enough, set `OTEL_TRACES_SAMPLER=traceidratio` and `OTEL_TRACES_SAMPLER_ARG=<fraction>` on the service yourself; a `parentbased_*` sampler follows the edge's flag and would change nothing for edge requests. Traces the SDK drops still show the edge and proxy hops.
 
 ## Read traces
 
@@ -292,7 +292,7 @@ Workflow for "why is this request slow / failing":
 - **App spans appear as separate traces** (`traces{…}` events with `has_edge` false next to edge-only traces, or the same in `list-traces` as `hasEdge`): the SDK isn't reading `traceparent`. Enable the W3C Trace Context propagator and make sure nothing in front of the handlers strips the header.
 - **SDK logs metrics or logs export errors**: set `OTEL_METRICS_EXPORTER=none` and `OTEL_LOGS_EXPORTER=none`.
 - **Turning on auto-instrumentation errors** (`autoInstrumentationEnabled: true`, `--auto-instrument` or `autoInstrumentation: true`): the project doesn't have the **Tracing Auto Instrumentation** flag, and no project does for now. Don't retry. Enable tracing alone and instrument with the SDK.
-- **Spans missing from a busy service**: over 1,000 spans per replica per 10 seconds. Disable noisy instrumentations or sample in the SDK; see [Sampling](#sampling).
+- **Spans missing from a busy service**: over 1,000 spans per replica per 10 seconds. `metric railway.dropped_spans{service=<service>} | sum by reason` in RailQL shows how many were rejected and when. Disable noisy instrumentations or sample in the SDK; see [Sampling](#sampling).
 - **A Function shows edge spans only**: the SDK has to be in the file. Check `get-function-source-code` for the `NodeSDK` block and the request wrapper, that the deploy logs show `bun install` succeeding, and that `OTEL_METRICS_EXPORTER`/`OTEL_LOGS_EXPORTER` are `none`. See [Instrument a Function (Bun)](#instrument-a-function-bun).
 - **`railway config plan` wants to remove `tracing`** (`after: null`, nobody changed it): the IaC SDK is too old to carry the field and drops it (`railway` below 3.12.0, `railway-sdk` below 0.3.0, Go SDK below v0.3.0). Don't apply it; upgrade the SDK and plan again. See [Infrastructure as code](#infrastructure-as-code).
 

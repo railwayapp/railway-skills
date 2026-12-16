@@ -29,7 +29,7 @@ If everything looks healthy, return a summary and stop. If something is degraded
 
 ## Logs
 
-**With RailQL.** When the Railway MCP server lists `railql-query`, read logs through it instead of the commands below: `logs{service=<service>}` for runtime logs, `build_logs{deployment=<deployment-id>}` for a build, `logs{service=<service> level=error "timeout"}` to filter, and `http{…}`, `flows{…}` or `dns{…}` for the request, network-flow and DNS logs. It takes an exact time range, pages with cursors, and rolls events up into counts and rates. See [railql.md](railql.md). The CLI commands below stay the path for local terminal work and accounts without RailQL; their `--filter` syntax is not RailQL.
+**With RailQL.** When the Railway MCP server lists `railql-query`, read logs through it instead of the commands below: `logs{service=<service>}` for runtime logs, `build_logs{deployment=<deployment-id>}` for a build, `logs{service=<service> level=error "timeout"}` to filter, and `http{…}`, `flows{…}` or `dns{…}` for the request, network-flow and DNS logs. It takes an exact time range, pages with cursors, and rolls events up into counts and rates. When lines seem to be missing, `metric railway.dropped_logs{service=<service>} | sum by reason` counts the ones Railway dropped (see [Dropped data](railql.md#dropped-data)). See [railql.md](railql.md). The CLI commands below stay the path for local terminal work and accounts without RailQL; their `--filter` syntax is not RailQL.
 
 ### Recent logs
 
