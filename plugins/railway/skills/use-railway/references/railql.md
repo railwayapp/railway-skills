@@ -6,7 +6,7 @@ Query an environment's metrics, runtime and build logs, HTTP requests, DNS queri
 
 **Check the tool list.** If the Railway MCP server lists `railql-query`, use RailQL for every read of logs, build logs, HTTP, DNS, flows, metrics, spans and traces. If it doesn't, the account can't use RailQL yet: follow [operate.md](operate.md) and [tracing.md](tracing.md) as written. Decide by the tool list, not by anything the user says about feature flags, because some agents are given RailQL without one.
 
-Accounts that have RailQL are not served `get-logs`, `get-service-metrics`, `http-requests`, `http-error-rate`, `http-response-time`, `list-traces` or `get-trace`. A call to one of them, from a cached tool list or an older instruction, is refused with "RailQL replaces …" and the query to run instead. Run that query with `railql-query`; don't retry the old tool.
+When `railql-query` is listed, use it rather than `get-logs`, `get-service-metrics`, `http-requests`, `http-error-rate`, `http-response-time`, `list-traces` or `get-trace`. Those tools stay listed only for clients without RailQL, and their descriptions say to prefer `railql-query`. If a call to one of them is refused with a pointer to RailQL, run the query it suggests with `railql-query`. Retry the old tool only when `railql-query` is not in your tool list.
 
 The `railway` CLI has no RailQL. `railway logs`, `railway metrics` and `railway trace` keep their own filter syntax (see [operate.md](operate.md)); don't pass RailQL to them.
 
