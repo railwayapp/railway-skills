@@ -265,7 +265,7 @@ metric railway.memory.usage{service=api} | sum by deployment
 Railway counts the log lines and spans it drops at ingest, per environment, so a gap has an explanation:
 
 - `railway.dropped_logs`: runtime log lines a service wrote that Railway dropped.
-- `railway.dropped_spans`: spans a service exported that Railway rejected.
+- `railway.dropped_spans`: spans a service exported that Railway dropped or rejected.
 
 Both are Counters with exact counts. Each point carries `service`, `deployment` and `replica` like the other built-in metrics, plus `reason`. Log lines dropped by the per-deployment rate limit have no `replica`. The counts are written once a minute, so the last minute of a range can read low, and they are kept 90 days like other metrics.
 
@@ -273,6 +273,7 @@ Both are Counters with exact counts. Each point carries `service`, `deployment` 
 |---|---|---|---|
 | `rate_limited` | both | The replica sent more than its limit allows; for spans that's 1,000 per 10 seconds, and the SDK gets a partial success | Spans: disable noisy instrumentations or sample in the SDK ([Sampling](tracing.md#sampling)). Logs: log less, e.g. no debug output in production and a summary instead of a line per item in a loop |
 | `too_old` | spans | The span ended more than 10 minutes before it reached Railway | Look for an exporter that holds spans back: a long batch delay, or retries after an outage |
+| `blocked` | spans | Railway has turned off span ingest for the project | Contact Railway support; nothing in the app changes it |
 
 Group `by reason` rather than filtering on a value you haven't seen, since the set of reasons can grow.
 
