@@ -88,7 +88,7 @@ Poll interval defaults are suitable for most apps; flags refresh when registry v
 ## Do not confuse with
 
 - **Environment variables** — static per-environment config (`railway variable set`). Use flags when you need typed defaults, targeting, and central registry semantics.
-- **Priority Boarding / account toggles** — internal beta switches on your Railway account, unrelated to project feature flags.
+- [Early Access](early-access.md) controls Railway previews for the signed-in user. Use `list-early-access-features` or `railway early-access list --json` for account access.
 - **Platform feature flags** — Railway staff tooling only.
 
 ## Dashboard
