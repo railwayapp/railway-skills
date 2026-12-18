@@ -2,11 +2,7 @@
 
 Sandboxes are ephemeral remote Linux environments attached to a Railway project + environment. Use them when the user asks for a sandbox, a scratch/ephemeral environment, or wants to build or run something remotely without touching deployed services. Sandboxes link at the project level — a linked project and environment (or explicit `--project` / `--environment` flags) is enough; no service link is needed.
 
-## Availability — Priority Boarding required
-
-**Sandboxes must be enabled in Priority Boarding.** If sandbox commands fail with a feature-availability error from the API (the `PROJECT_SANDBOXES` feature is not enabled for the workspace), do not retry — prompt the user to enable Sandboxes through Priority Boarding in the Railway dashboard, then resume once they confirm.
-
-Two non-errors to expect:
+## CLI warnings and context
 
 - Every sandbox command prints `Warning: Railway sandboxes are experimental and APIs may change or break during testing.` on stderr. This is informational — not a failure.
 - Context errors (`No project selected...` / `No environment selected...`) mean missing linking, not missing access: run `railway link` or pass `--project` and `--environment`.
@@ -151,7 +147,7 @@ Destroy sandboxes you created for a task once the task is done — idle timeout 
 
 ## Troubleshoot sandboxes
 
-- **Feature-availability error from the API**: Sandboxes aren't enabled for this workspace. Prompt the user to enable Sandboxes through Priority Boarding in the Railway dashboard; don't retry until they confirm.
+- **Access blocked**: report the API error and verify the target project and environment before retrying. Leave feature flags unchanged.
 - **`No project selected` / `No environment selected`**: run `railway link` or pass `--project` with `--environment`.
 - **`Unknown template ...`**: the recipe isn't in this CLI's local store — rebuild with `railway sandbox template build --name <name> -c '<command>' --wait`, or use a checkpoint if the state was meant to travel between machines.
 - **`Template build failed`**: a step exited non-zero or exceeded its 10-minute limit; fix that step and rebuild.

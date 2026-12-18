@@ -2,7 +2,7 @@
 
 Trace a request from Railway's edge through a service and into the services it calls. Tracing is switched on per service **and per environment**: with the `set-service-tracing` MCP tool, `railway trace enable`, or the **Tracing setup** drawer on the project's **Traces** tab. Read the result with `list-traces` and `get-trace`, or on the same tab.
 
-Tracing is a preview feature. If the project has no **Traces** tab, the account needs **Tracing** enabled in Priority Boarding first.
+If the request is ambiguous, ask whether the user wants [Early Access](early-access.md) for their account or tracing for a specific service and environment before changing either. If the **Traces** tab is missing, check the account's `TRACING` flag. It requires separate opt-in and does not configure or instrument a service.
 
 ## What Railway records without code changes
 
@@ -285,7 +285,7 @@ Workflow for "why is this request slow / failing":
 
 ## Troubleshoot
 
-- **No traces at all**: confirm `get-tracing` or `railway trace status` reports tracing on for the service in the environment the user is looking at (the switches and the traces both belong to an environment), the service has a public domain, and the account has Tracing in Priority Boarding. With little traffic, send a request and check for `x-railway-trace-id` on the response, then read it with `spans{trace_id=<trace-id>}` or `get-trace`.
+- **No traces at all**: confirm `get-tracing` or `railway trace status` reports tracing on for the service in the environment the user is looking at (the switches and the traces both belong to an environment), the service has a public domain, and the account has Tracing in Early Access. With little traffic, send a request and check for `x-railway-trace-id` on the response, then read it with `spans{trace_id=<trace-id>}` or `get-trace`.
 - **Traced in `production` but not elsewhere**: tracing is set per environment. Enable it in the other environment with `set-service-tracing` and its `environmentId`, or `railway trace enable --environment <name>`.
 - **Edge spans only, nothing from the app** (`spans{trace_id=…}` or `get-trace` shows only `edge` and `proxy` components): the variables land on the next deploy, so redeploy. Then check the service doesn't set its own `OTEL_EXPORTER_OTLP_ENDPOINT`, and the SDK loads before the app serves.
 - **Server spans but no database or client spans** (`get-tracing-coverage` shows `SERVER` and `INTERNAL` only, or the trace shows a request span with no `client` children): the driver is not instrumented. In Node.js an ES-module app without the `@opentelemetry/instrumentation/hook.mjs` loader, Prisma without `@prisma/instrumentation`, or a client no instrumentation covers (postgres.js, Drizzle on it, `Bun.sql`); in Python a missing `opentelemetry-bootstrap -a install`; in Go an unwrapped `database/sql`. See the I/O layer in [What to instrument](#what-to-instrument).

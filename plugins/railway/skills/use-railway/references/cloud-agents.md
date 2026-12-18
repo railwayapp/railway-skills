@@ -4,7 +4,7 @@ Use `railway ca` / `railway code` to run coding harnesses on persistent Railway 
 
 ## Availability and target
 
-Cloud agents arrived in CLI 5.32; flat lifecycle commands in 5.35 and desktop setup in 5.38. They are experimental and require **Cloud Agents** enabled in [Priority Boarding](https://railway.com/account/feature-flags). A feature-availability error calls for enabling that feature, not repeatedly provisioning VMs or changing project feature flags.
+Cloud agents arrived in CLI 5.32; flat lifecycle commands in 5.35 and desktop setup in 5.38. They are experimental.
 
 Use explicit project and environment for creation. A directory's `railway link` context takes precedence over the saved default project; a stale link can fall back to the saved default. Verify the target rather than assuming the saved preference wins. Interactive `ca` can run login and continue; noninteractive unauthenticated calls fail instead of waiting on an unattended device code.
 
@@ -60,7 +60,7 @@ A desktop app cannot wake a sleeping agent through the relay: run `railway ca wa
 ## Troubleshoot
 
 - **Wrong project**: inspect the directory link and `ca setup --show`, then use explicit scope.
-- **Access blocked**: check Cloud Agents in Priority Boarding; project feature flags do not enable it.
+- **Access blocked**: report the API error. Avoid repeated provisioning attempts or changes to feature flags.
 - **Desktop cannot connect**: confirm the agent is awake, inspect the generated SSH host, and check CLI SSH access before rerunning setup.
 - **Session ended unexpectedly**: inspect `ca list` and reconnect to the existing agent before creating another VM.
 
