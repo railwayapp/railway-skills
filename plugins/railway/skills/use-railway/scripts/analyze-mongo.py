@@ -1479,7 +1479,8 @@ def run_single_step(args) -> int:
     elif args.step == "metrics":
         print(f"Fetching metrics for: {service}", file=sys.stderr)
         if environment_id and service_id:
-            metrics = get_all_metrics_from_api(environment_id, service_id)
+            metrics = get_all_metrics_from_api(environment_id, service_id,
+                                               hours=min(args.metrics_hours, 168))
             if metrics:
                 print(json.dumps(metrics, indent=2))
             else:
