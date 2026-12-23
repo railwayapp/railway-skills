@@ -87,7 +87,7 @@ Common options across all scripts:
 - `--json` — JSON output for programmatic processing
 - `--quiet` — Suppress progress messages
 - `--skip-logs` — Skip log collection
-- `--metrics-hours <N>` — Hours of metrics history (default: 24, max: 168)
+- `--metrics-hours <N>` — Hours of metrics history (default: 168, max: 168)
 - `--step <step>` — Debug individual collection steps (ssh-test, query, logs, metrics)
 
 ## Before You Analyze: Check Collection Status
@@ -246,7 +246,7 @@ python3 scripts/analyze-postgres.py --service <name> --json \
 All three IDs come from the URL (see "Context: URL First" above). The service name comes from the API query.
 
 **Options:**
-- `--metrics-hours <N>` — Hours of metrics history to fetch (default: 24, max: 168). Use `--metrics-hours 168` for 7-day trends, `--metrics-hours 1` for recent snapshot.
+- `--metrics-hours <N>` — Hours of metrics history to fetch (default: 168, max: 168). Use `--metrics-hours 168` for 7-day trends, `--metrics-hours 1` for recent snapshot.
 
 **SSH retry:** The script automatically retries SSH connectivity up to 3 times with increasing timeouts (30s, 60s, 90s). Each individual SSH command (database query, slowlog, bigkeys, etc.) also retries up to 3 times on failure — covering transient errors like `exec request failed on channel 0`. Progress is logged to stderr.
 
